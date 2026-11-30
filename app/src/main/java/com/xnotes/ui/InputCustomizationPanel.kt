@@ -405,18 +405,14 @@ private fun FunctionRow(
             TextButton(onClick = { state.startRecording(function) }) {
                 Text(stringResource(R.string.input_customization_record))
             }
-            if (function == InputFunction.ALT_WRITE) {
-                TextButton(onClick = { state.setAltColorEnabled(!customization.altColorEnabled) }) {
-                    Text(
-                        stringResource(
-                            if (customization.altColorEnabled) R.string.input_customization_alt_color_disable
-                            else R.string.input_customization_alt_color_enable,
-                        ),
-                    )
-                }
-            }
             TextButton(onClick = { state.reset(function) }, enabled = signature != null) {
                 Text(stringResource(R.string.input_customization_reset))
+            }
+            if (function == InputFunction.ALT_WRITE) {
+                Switch(
+                    checked = customization.altColorEnabled,
+                    onCheckedChange = state::setAltColorEnabled,
+                )
             }
         }
     }
