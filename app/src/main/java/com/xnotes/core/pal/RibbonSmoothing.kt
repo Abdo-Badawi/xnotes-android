@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  */
 object RibbonSmoothing {
     private const val EPS = 1e-6
-    private const val MAX_STEPS = 16
+    internal const val MAX_STEPS = 16
     private val MAX_ANGLE_PER_STEP = Math.toRadians(8.0)
     private const val MAX_CHORD_PER_STEP = 16.0
     private val SHARP_TURN = Math.toRadians(75.0)
@@ -91,6 +91,69 @@ object RibbonSmoothing {
                 pr = rr
             }
         }
+    }
+
+    /**
+     * Fill [outCenters]/[outRadii] with the refined centreline [forEach] walks, without the
+     * duplicate joints between consecutive segments. Returns the emitted count; when nothing was
+     * subdivided it equals [count] and the caller can keep its original ribbon. Callers size the
+     * output arrays for [count] + (count - 1) * ([MAX_STEPS] - 1).
+     */
+    fun refine(
+        centers: FloatArray,
+        radii: FloatArray,
+        from: Int,
+        count: Int,
+        outCenters: FloatArray,
+        outRadii: FloatArray,
+    ): Int {
+        if (count <= 0) return 0
+        outCenters[0] = centers[2 * from]
+        outCenters[1] = centers[2 * from + 1]
+        outRadii[0] = radii[from]
+        if (count == 1) return 1
+        var n = 1
+        val last = from + count - 1
+        for (i in from until last) {
+            val x1 = centers[2 * i].toDouble()
+            val y1 = centers[2 * i + 1].toDouble()
+            val x2 = centers[2 * i + 2].toDouble()
+            val y2 = centers[2 * i + 3].toDouble()
+            val r1 = radii[i].toDouble()
+            val r2 = radii[i + 1].toDouble()
+            val x0 = if (i > from) centers[2 * i - 2].toDouble() else x1
+            val y0 = if (i > from) centers[2 * i - 1].toDouble() else y1
+            val x3 = if (i + 2 <= last) centers[2 * i + 4].toDouble() else x2
+            val y3 = if (i + 2 <= last) centers[2 * i + 5].toDouble() else y2
+            val len = hypot(x2 - x1, y2 - y1)
+            val steps = steps(x0, y0, x1, y1, x2, y2, x3, y3, len)
+            if (steps <= 1) {
+                outCenters[2 * n] = x2.toFloat()
+                outCenters[2 * n + 1] = y2.toFloat()
+                outRadii[n] = r2.toFloat()
+                n++
+                continue
+            }
+            val t0 = 0.0
+            val t1 = t0 + sqrt(hypot(x1 - x0, y1 - y0))
+            val t2 = t1 + sqrt(len)
+            val t3 = t2 + sqrt(hypot(x3 - x2, y3 - y2))
+            val minX = minOf(x0, x1, x2, x3)
+            val maxX = maxOf(x0, x1, x2, x3)
+            val minY = minOf(y0, y1, y2, y3)
+            val maxY = maxOf(y0, y1, y2, y3)
+            for (s in 1..steps) {
+                val u = s.toDouble() / steps
+                val knot = t1 + (t2 - t1) * u
+                val x = cubic(x0, x1, x2, x3, t0, t1, t2, t3, knot).coerceIn(minX, maxX)
+                val y = cubic(y0, y1, y2, y3, t0, t1, t2, t3, knot).coerceIn(minY, maxY)
+                outCenters[2 * n] = x.toFloat()
+                outCenters[2 * n + 1] = y.toFloat()
+                outRadii[n] = (r1 + (r2 - r1) * u).toFloat()
+                n++
+            }
+        }
+        return n
     }
 
     @PublishedApi

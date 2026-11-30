@@ -578,6 +578,9 @@ class InteractionController(
     /** Front-buffered wet ink, installed by the host when the device can do it. */
     var frontInk: FrontInk? = null
 
+    /** Whether a stroke is under the pen, for the ink-path debug HUD/log. */
+    val isDrawing: Boolean get() = liveStroke != null
+
     init {
         state.isLiftedItem = { item ->
             item === editingText || item === editingLabel || item in followed || frontInk?.holding(item) == true ||
@@ -1497,6 +1500,14 @@ private fun handlePointerUp(e: MotionEvent) {
         if (tracing) steadyTrace.start(down.x, down.y)
         liveStroke = stroke
         strokePageIndex = pageIndex
+        state.debugPenDownNs = System.nanoTime()
+        // Past the cache cap, start the full-resolution viewport now rather than after the settle
+        // debounce: a writing stroke lasts longer than that, and its committed ink is then patched
+        // into the sharp layer at pen-up instead of being replaced a moment later. Skip it when an
+        // exact frame already covers this view, so an ordinary stroke costs no re-render.
+        if (state.isPastResolutionCap()) {
+            if (!state.sharpFrameCoversView()) state.requestSharpViewport()
+        }
         mode = PointerMode.DRAW
         // Hold-to-shape: solid ink pens only, never on the ruler or under the wand (its ink is ephemeral).
         dwellEligible = detectShapes && drawTool.isStroke && drawTool != Tool.HIGHLIGHTER && !straight &&

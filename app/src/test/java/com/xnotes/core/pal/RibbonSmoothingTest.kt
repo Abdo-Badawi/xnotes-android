@@ -117,17 +117,46 @@ class RibbonSmoothingTest {
     }
 
     @Test
-    fun aSubrangeStaysInsideItsSourceRange() {
-        val out = smooth(
-            centers(0.0, 0.0, 10.0, 4.0, 20.0, 0.0, 30.0, 4.0, 40.0, 0.0),
-            radii(1.0, 1.0, 1.0, 1.0, 1.0),
-            from = 1,
-            count = 3,
-        )
-        assertTrue(out.segments.isNotEmpty())
-        for (s in out.segments) {
-            assertTrue(s[0] >= 10.0 - 1e-6 && s[0] <= 30.0 + 1e-6)
-            assertTrue(s[3] >= 10.0 - 1e-6 && s[3] <= 30.0 + 1e-6)
+    fun refineMatchesTheWalkedCentrelineAndDropsJointDuplicates() {
+        val (c, r) = circle(8)
+        val walked = smooth(c, r)
+        val outC = FloatArray((8 + 7 * (RibbonSmoothing.MAX_STEPS - 1)) * 2)
+        val outR = FloatArray(8 + 7 * (RibbonSmoothing.MAX_STEPS - 1))
+        val n = RibbonSmoothing.refine(c, r, 0, 8, outC, outR)
+        assertEquals("one joint per segment is not repeated", walked.points.size - 6, n)
+        val first = walked.points.first()
+        assertEquals(first.first, outC[0].toDouble(), 1e-5)
+        assertEquals(first.second, outC[1].toDouble(), 1e-5)
+        val last = walked.points.last()
+        assertEquals(last.first, outC[2 * (n - 1)].toDouble(), 1e-5)
+        assertEquals(last.second, outC[2 * (n - 1) + 1].toDouble(), 1e-5)
+        for (k in 0 until n) {
+            val radius = hypot(outC[2 * k].toDouble(), outC[2 * k + 1].toDouble())
+            assertTrue("refined point left the circle: $radius", abs(radius - 100.0) < 4.0)
+        }
+    }
+
+    @Test
+    fun refineLeavesDenseAndStraightRunsUnchanged() {
+        val (c, r) = circle(64)
+        val outC = FloatArray((64 + 63 * (RibbonSmoothing.MAX_STEPS - 1)) * 2)
+        val outR = FloatArray(64 + 63 * (RibbonSmoothing.MAX_STEPS - 1))
+        assertEquals(64, RibbonSmoothing.refine(c, r, 0, 64, outC, outR))
+        val straight = centers(0.0, 0.0, 10.0, 0.0, 20.0, 0.0)
+        assertEquals(3, RibbonSmoothing.refine(straight, radii(1.0, 1.0, 1.0), 0, 3, outC, outR))
+    }
+
+    @Test
+    fun refineKeepsAFlatEndSTheSubrangeReadsOnlyItself() {
+        val c = centers(0.0, 0.0, 10.0, 4.0, 20.0, 0.0, 30.0, 4.0, 40.0, 0.0)
+        val r = radii(1.0, 1.0, 1.0, 1.0, 1.0)
+        val outC = FloatArray((3 + 2 * (RibbonSmoothing.MAX_STEPS - 1)) * 2)
+        val outR = FloatArray(3 + 2 * (RibbonSmoothing.MAX_STEPS - 1))
+        val n = RibbonSmoothing.refine(c, r, 1, 3, outC, outR)
+        for (k in 0 until n) {
+            val x = outC[2 * k].toDouble()
+            assertTrue("a subrange read past its first point", x >= 10.0 - 1e-6)
+            assertTrue("a subrange read past its last point", x <= 30.0 + 1e-6)
         }
     }
 }

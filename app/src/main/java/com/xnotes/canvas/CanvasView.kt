@@ -81,6 +81,15 @@ class CanvasView @JvmOverloads constructor(
     /** Pointer handler installed by the interaction layer. */
     var input: ((MotionEvent) -> Boolean)? = null
 
+    /** Whether the pen is currently on the front buffer, installed by the Editor for the ink HUD. */
+    var liveOnPad: (() -> Boolean)? = null
+
+    /** Whether a stroke is currently under the pen, installed by the Editor for the ink HUD. */
+    var drawingActive: (() -> Boolean)? = null
+
+    /** Throttles the per-frame ink-path log while writing. */
+    private var lastInkLogNs = 0L
+
     /** Clean two-finger tap (finger-only, brief, near-stationary), for the configurable gesture. */
     var onTwoFingerTap: (() -> Unit)? = null
 
@@ -435,6 +444,7 @@ class CanvasView @JvmOverloads constructor(
         val room = st.roomView
 
         val r = AndroidRenderer(canvas).apply { mathPace = MathRendering.Pace.LIVE }
+        var showedSharp = false
         val origin = st.origin()
         r.save()
         r.translate(origin.x, origin.y)
@@ -491,13 +501,13 @@ class CanvasView @JvmOverloads constructor(
                     if (!pr.intersects(neighbourVisible)) continue
                     val page = st.document.pages[i]
                     r.fillRect(pr, st.paperColor(page))
-                    st.backgroundForOrSchedule(page)?.let { blitPageSurface(r, st, page, pr, it.surface) }
+                    st.backgroundForOrSchedule(page)?.let { blitPageSurface(r, st, page, pr, it.surface, allowExact = false) }
                     r.withSave {
                         r.clipRect(pr)
                         r.translate(pr.left, pr.top)
                         paintUnderInk(r, st, page, st.displayRectToPage(page, neighbourVisible.translate(-pr.left, -pr.top)))
                     }
-                    st.cacheForOrSchedule(page)?.takeIf { !it.empty }?.let { blitPageSurface(r, st, page, pr, it.surface) }
+                    st.cacheForOrSchedule(page)?.takeIf { !it.empty }?.let { blitPageSurface(r, st, page, pr, it.surface, allowExact = false) }
                 }
                 r.restore()
                 canvas.restore()
@@ -512,9 +522,16 @@ class CanvasView @JvmOverloads constructor(
         if (room == null && st.isPastResolutionCap() && !st.pageFlipAnimating && st.flipOffsetX == 0.0) {
             val blit = st.sharpViewportBlit()
             if (blit != null) {
+                showedSharp = true
                 val dw = blit.base.width * blit.scale
                 val dh = blit.base.height * blit.scale
-                r.drawRaster(blit.base, Rect(blit.dx, blit.dy, dw, dh))
+                val pixelExact = blit.scale == 1.0 && InkGrid.isIntegral(blit.dx) && InkGrid.isIntegral(blit.dy)
+                val viewExact = blit.scale == 1.0 && blit.dx == 0.0 && blit.dy == 0.0
+                if (pixelExact) {
+                    r.drawRasterExact(blit.base, Rect(blit.dx, blit.dy, blit.base.width.toDouble(), blit.base.height.toDouble()))
+                } else {
+                    r.drawRaster(blit.base, Rect(blit.dx, blit.dy, dw, dh))
+                }
                 // A lifted flow and the formulas are absent from the sharp ink layer
                 // too: draw them live between the sharp base and sharp ink so the
                 // stack order holds. Clipped to the blit's own rect: outside it the
@@ -538,11 +555,14 @@ class CanvasView @JvmOverloads constructor(
                         }
                     }
                 }
-                r.drawRaster(blit.ink, Rect(blit.dx, blit.dy, dw, dh))
+                if (pixelExact) {
+                    r.drawRasterExact(blit.ink, Rect(blit.dx, blit.dy, blit.ink.width.toDouble(), blit.ink.height.toDouble()))
+                } else {
+                    r.drawRaster(blit.ink, Rect(blit.dx, blit.dy, dw, dh))
+                }
                 mainHandler.removeCallbacks(sharpDebounce)
-                // Off the exact rendered view (panned or zoomed): re-render for where we settle.
-                val exact = blit.scale == 1.0 && blit.dx == 0.0 && blit.dy == 0.0
-                if (!exact) mainHandler.postDelayed(sharpDebounce, SHARP_SETTLE_MS)
+                // Off the rendered view (panned or zoomed): re-render for where we settle.
+                if (!viewExact) mainHandler.postDelayed(sharpDebounce, SHARP_SETTLE_MS)
             } else {
                 mainHandler.removeCallbacks(sharpDebounce)
                 mainHandler.postDelayed(sharpDebounce, SHARP_SETTLE_MS)
@@ -621,11 +641,64 @@ class CanvasView @JvmOverloads constructor(
         st.prefetchAndPrune()
 
         // Debug HUD on top, reading the just-pruned cache state (viewport space).
+        updateInkDebug(st, showedSharp)
         debugOverlay.sampleFrame(System.nanoTime())
         debugOverlay.draw(r, st)
 
         // A formula still being set shimmers in its place; keep the sweep moving until it lands.
         if (r.standIns > 0) postInvalidateDelayed(SHIMMER_FRAME_MS)
+    }
+
+    /**
+     * Fill the ink-path debug fields for this frame: which path showed, whether the page cache is
+     * clamped, and the blit's resolution, scale and fractional offset. Throttled logging while a
+     * stroke is under the pen, so a writing session leaves a trace without costing frames.
+     */
+    private fun updateInkDebug(st: CanvasState, showedSharp: Boolean) {
+        val onPad = liveOnPad?.invoke() == true
+        // The front buffer is single-buffered by design and chooses a config with no MSAA.
+        st.debugInkMsaa = if (onPad) 0 else -1
+        st.debugInkCap = st.isPastResolutionCap()
+        val drawing = drawingActive?.invoke() == true
+        st.debugInkPath = when {
+            showedSharp -> "sharp viewport"
+            onPad -> "live GL pad"
+            drawing && st.debugLastLiveWet -> "wet cache"
+            else -> "page ink cache"
+        }
+        // Building the blit line allocates: only when the HUD is up, or at the log's own rate.
+        val now = System.nanoTime()
+        val log = drawing && now - lastInkLogNs >= INK_LOG_INTERVAL_NS
+        if (!debugOverlay.enabled && !log) return
+        val ci = st.currentPageIndex()
+        val pr = st.pageRects.getOrNull(ci)
+        if (pr != null && ci in st.document.pages.indices) {
+            val page = st.document.pages[ci]
+            val o = st.origin()
+            val z = st.zoom
+            val res = st.cacheResolution(page)
+            val left = o.x + z * pr.left
+            val top = o.y + z * pr.top
+            val exact = InkGrid.exactEligible(
+                st.rotationDeg, st.zoomingInProgress, st.pageFlipAnimating, st.flipOffsetX, res, z,
+            )
+            st.debugInkBlit = "res %.2f z %.2f off %.3f,%.3f %s".format(
+                res, z, left - floor(left), top - floor(top), if (exact) "exact" else "filtered",
+            )
+            st.debugInkWarn = when {
+                !exact && st.debugInkCap -> "cap clamp: filtered until sharp"
+                !exact && st.rotationDeg != 0 -> "rotated: filtered by design"
+                else -> ""
+            }
+        }
+        if (log) {
+            lastInkLogNs = now
+            android.util.Log.d(
+                "xnotes.ink",
+                "path=${st.debugInkPath} cap=${st.debugInkCap} blit=${st.debugInkBlit} " +
+                    "sharpMs=${st.debugInkSharpMs} msaa=${st.debugInkMsaa} ${st.debugInkWarn}",
+            )
+        }
     }
 
     /**
@@ -759,10 +832,33 @@ class CanvasView @JvmOverloads constructor(
     }
 
     /** Blit a page-space cache surface into the page's display rect, rotated per the view. The
-     *  surface covers the page's whole footprint (margins included), so it blits at [CanvasState.footprint]. */
-    private fun blitPageSurface(r: AndroidRenderer, st: CanvasState, page: Page, pr: Rect, surface: com.xnotes.core.pal.RasterSurface) {
+     *  surface covers the page's whole footprint (margins included), so it blits at [CanvasState.footprint].
+     *  Upright, non-transient views blit at whole device pixels with no filtering, one surface pixel
+     *  per device pixel, so settled ink is as crisp as the sharp viewport. */
+    private fun blitPageSurface(
+        r: AndroidRenderer,
+        st: CanvasState,
+        page: Page,
+        pr: Rect,
+        surface: com.xnotes.core.pal.RasterSurface,
+        allowExact: Boolean = true,
+    ) {
         if (st.rotationDeg == 0) {
-            r.drawRaster(surface, pr)
+            val exact = allowExact && InkGrid.exactEligible(
+                st.rotationDeg, st.zoomingInProgress, st.pageFlipAnimating, st.flipOffsetX,
+                st.cacheResolution(page), st.zoom,
+            )
+            if (exact) {
+                // This runs under translate(origin) * scale(zoom), so the destination is in
+                // content units: land the snapped device pixel and size it in device pixels.
+                val o = st.origin()
+                val z = st.zoom
+                val left = (InkGrid.snap(o.x + z * pr.left) - o.x) / z
+                val top = (InkGrid.snap(o.y + z * pr.top) - o.y) / z
+                r.drawRasterExact(surface, Rect(left, top, surface.width / z, surface.height / z))
+            } else {
+                r.drawRaster(surface, pr)
+            }
             return
         }
         r.withSave {
@@ -904,6 +1000,9 @@ class CanvasView @JvmOverloads constructor(
 
         /** Max centroid drift (viewport px) the four fingers may wander and still tap. */
         private const val TAP_SLOP = 40.0
+
+        /** How often the ink-path log line is written while a stroke is under the pen (ns). */
+        private const val INK_LOG_INTERVAL_NS = 250_000_000L
 
         /** How long the view must be still before the sharp viewport is rendered (ms). */
         private const val SHARP_SETTLE_MS = 90L

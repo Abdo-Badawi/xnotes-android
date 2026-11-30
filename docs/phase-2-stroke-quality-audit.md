@@ -120,3 +120,33 @@ Compilation alone is not treated as proof of visual quality; these tests prove g
 5. Re-run the structural tests and the existing suite after any change.
 
 **Status:** Phase 2 started; baseline tests and audit only. No runtime behaviour changed, no commit of behaviour changes. Phase 1 F1 (palm/second-pointer) remains open from the audit.
+
+---
+
+## 7. Correction (post-audit)
+
+Later commits changed the picture this starting audit recorded:
+
+- `e79c702f` **Resample sparse ink ribbons for smooth curves** added `core/pal/RibbonSmoothing`
+  (centripetal Catmull-Rom, adaptive by turn angle and chord, sharp turns and straight runs left
+  alone) and wired it into `AndroidRenderer` (Skia). Freehand ink is therefore **not** limited to
+  unfiltered chords on that path; §2.1's "do not add spline interpolation" applied to the earlier
+  code, not to the current tree.
+- `7ec3ab4a`, `76ae00da` and `f78967f9` anchored the live wet surface and oversized wet-pad damage
+  to the sharp frame's pixel grid.
+- The current work adds the missing parity pieces: page/background caches below the resolution cap
+  are blitted at snapped device pixels with `drawRasterExact` (round-sized surfaces, not `ceil`),
+  the live wet surface matches that same page-cache grid below the cap (and the sharp grid past
+  it), the sharp frame is requested at pen-down past the cap, `maxCachePx` is raised automatically
+  on large-heap devices, and the GL `ItemMesher` now feeds the same `RibbonSmoothing` refinement as
+  Skia for both committed strokes and live runs.
+
+Still deferred deliberately, pending on-device measurement:
+
+- Splitting the sharp render into ink-first and background-later (the request is already made at
+  pen-down, so the current frame arrives earlier).
+- Lowering `RibbonSmoothing.MAX_ANGLE_PER_STEP` from 8° to 3–4° and adding the One-Euro-style
+  speed-varying smoothing length plus an "Ink smoothing" setting. Both change every stroke's
+  geometry, and the existing suite pins the 8°/fixed-length behaviour; without a device capture
+  this cannot be shown to help more than it costs in triangles and shape drift.
+

@@ -3,6 +3,8 @@ package com.xnotes.core.tools
 /** The tool set (spec 04 §1). */
 enum class Tool(val id: String) {
     PEN("pen"),
+    /** Ballpoint: the pressure pen's geometry with its own settings and identity. */
+    BALLPOINT("ballpoint"),
     DASHED("dashed"),
     CALLIGRAPHY("calligraphy"),
     SPEED("speed"),
@@ -28,8 +30,8 @@ enum class Tool(val id: String) {
     INSERT_SPACE("insert_space");
 
     /** Tools that produce ink via the stroke engine. */
-    val isStroke: Boolean get() = this == PEN || this == DASHED || this == CALLIGRAPHY ||
-        this == SPEED || this == TAPER || this == HIGHLIGHTER
+    val isStroke: Boolean get() = this == PEN || this == BALLPOINT || this == DASHED ||
+        this == CALLIGRAPHY || this == SPEED || this == TAPER || this == HIGHLIGHTER
 
     /**
      * Tools the "draw with finger" gate covers: when finger-draw is off, a finger pans
@@ -51,6 +53,6 @@ enum class Tool(val id: String) {
         val DEFAULT = PAN
 
         /** Quick-tool-wheel order (spec 06 §11 / 10 §7). */
-        val wheelOrder = listOf(PEN, DASHED, CALLIGRAPHY, SPEED, TAPER, HIGHLIGHTER, ERASER, SELECT, LASSO, INSERT_SPACE, SCREENSHOT, TAPE, SHAPE, TEXT, MARKUP, PAN)
+        val wheelOrder = listOf(PEN, BALLPOINT, DASHED, CALLIGRAPHY, SPEED, TAPER, HIGHLIGHTER, ERASER, SELECT, LASSO, INSERT_SPACE, SCREENSHOT, TAPE, SHAPE, TEXT, MARKUP, PAN)
     }
 }

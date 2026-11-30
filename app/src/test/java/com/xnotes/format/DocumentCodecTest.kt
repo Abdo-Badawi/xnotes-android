@@ -420,6 +420,25 @@ class DocumentCodecTest {
         assertEquals(33.0, s.samples[2].t, 1e-9)
     }
 
+    @Test fun ballpointSettingsSurviveASave() {
+        val doc = Document(dpi = 150)
+        val page = Page(1240.0, 1754.0)
+        val cfg = ToolConfig(
+            baseWidth = 3.5,
+            pressureEnabled = false,
+            pressureMinFactor = 0.75,
+            rgba = Rgba(7, 8, 9, 255),
+        )
+        page.items.add(Stroke(Tool.BALLPOINT, cfg, mutableListOf(Sample(0.0, 0.0, 1.0), Sample(12.0, 0.0, 0.2))))
+        doc.pages.add(page)
+        val back = roundTrip(doc).pages[0].items[0] as Stroke
+        assertEquals(Tool.BALLPOINT, back.tool)
+        assertEquals(3.5, back.config.baseWidth, 1e-9)
+        assertFalse(back.config.pressureEnabled)
+        assertEquals(0.75, back.config.pressureMinFactor, 1e-9)
+        assertEquals(Rgba(7, 8, 9, 255), back.config.rgba)
+    }
+
     @Test fun speedStrokeKeepsItsWidthsThroughASave() {
         val doc = Document(dpi = 150)
         val page = Page(1240.0, 1754.0)

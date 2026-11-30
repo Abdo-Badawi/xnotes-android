@@ -104,6 +104,12 @@ class DebugOverlay {
             }
             add("%.0f fps   %.1f ms".format(fps, frameMs))
             add("cache res  $res")
+            add("ink path   ${state.debugInkPath}")
+            add("ink cap    ${if (state.debugInkCap) "clamped" else "full"}")
+            add("ink blit   ${state.debugInkBlit}")
+            if (state.debugInkSharpMs >= 0) add("sharp      ${state.debugInkSharpMs} ms after pen-down")
+            if (state.debugInkWarn.isNotEmpty()) add("ink warn   ${state.debugInkWarn}")
+            if (state.debugInkMsaa >= 0) add("ink msaa   ${state.debugInkMsaa}x")
             add("visible    ${snap.visiblePages} pg")
             add("ink cache  ${snap.inkPages} pg")
             add("bg  cache  ${snap.bgPages} pg")

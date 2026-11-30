@@ -1651,6 +1651,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         controller.frontInk = com.xnotes.canvas.FrontInk(state, view, pad)
         pad.onSurfaceLost = { controller.frontInk?.surfaceLost() }
         view.debugOverlay.frontHud = { controller.frontInk?.hud }
+        view.liveOnPad = { controller.frontInk?.live == true }
+        view.drawingActive = { controller.isDrawing }
         view.debugOverlay.steadyHud = { controller.steadyReadout.lines() }
         controller.measureSteadying = { view.debugOverlay.enabled }
         view.afterLayout = { refreshView() }
@@ -2788,6 +2790,22 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         settingsRepo.save(settings)
     }
 
+    /**
+     * The page-cache cap to use: the user's choice, raised automatically on devices whose heap
+     * can afford it. A 2 GB-class tablet keeps the conservative 2048 default; the sharp viewport
+     * covers whatever is still past the cap.
+     */
+    private fun effectiveMaxCachePx(pref: Int): Double {
+        val memoryClass = (appContext.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+            as? android.app.ActivityManager)?.memoryClass ?: 0
+        val auto = when {
+            memoryClass >= 512 -> 4096
+            memoryClass >= 384 -> 3072
+            else -> 2048
+        }
+        return (if (pref == 2048) maxOf(pref, auto) else pref).toDouble()
+    }
+
     private fun applySettings() {
         swatchesDark = resolvedAppearance(settings.prefs) != "light"
         toolbarColors = settings.toolbarColors(swatchesDark)
@@ -2902,7 +2920,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         controller.penButtonHover = p.penButtonHover
         state.sideMargin = p.sideMargin
         state.pageBorders = !p.hidePageBorders
-        state.maxCachePx = p.maxCacheResolution.toDouble()
+        state.maxCachePx = effectiveMaxCachePx(p.maxCacheResolution)
         state.minZoom = if (p.minZoomEnabled) p.minZoomPercent / 100.0 else CanvasState.MIN_ZOOM
         state.maxZoom = (if (p.maxZoomEnabled) p.maxZoomPercent / 100.0 else CanvasState.MAX_ZOOM)
             .coerceAtLeast(state.minZoom)
@@ -7727,6 +7745,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             e.keyCode == android.view.KeyEvent.KEYCODE_SPACE -> if (shift) prevPage() else nextPage()
             e.keyCode == android.view.KeyEvent.KEYCODE_F11 -> keyActions.fullscreen()
             e.keyCode == android.view.KeyEvent.KEYCODE_P -> selectTool(Tool.PEN)
+            e.keyCode == android.view.KeyEvent.KEYCODE_B -> selectTool(Tool.BALLPOINT)
             e.keyCode == android.view.KeyEvent.KEYCODE_C -> selectTool(Tool.CALLIGRAPHY)
             e.keyCode == android.view.KeyEvent.KEYCODE_H -> selectTool(Tool.HIGHLIGHTER)
             e.keyCode == android.view.KeyEvent.KEYCODE_E -> selectTool(Tool.ERASER)

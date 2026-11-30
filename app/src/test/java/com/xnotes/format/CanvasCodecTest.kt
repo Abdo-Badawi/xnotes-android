@@ -289,7 +289,7 @@ class CanvasCodecTest {
 
     @Test fun everyStrokeToolRoundTrips() {
         val doc = InfiniteDocument()
-        val tools = listOf(Tool.PEN, Tool.DASHED, Tool.CALLIGRAPHY, Tool.SPEED, Tool.TAPER, Tool.HIGHLIGHTER)
+        val tools = listOf(Tool.PEN, Tool.DASHED, Tool.CALLIGRAPHY, Tool.SPEED, Tool.TAPER, Tool.HIGHLIGHTER, Tool.BALLPOINT)
         for (t in tools) {
             doc.add(
                 Stroke(
@@ -314,6 +314,47 @@ class CanvasCodecTest {
         val dashed = back.items[1] as Stroke
         assertEquals(10.0, dashed.config.dashLength, 1e-9)
         assertEquals(8.0, dashed.config.dashGap, 1e-9)
+        val ballpoint = back.items[6] as Stroke
+        assertEquals(2.5, ballpoint.config.baseWidth, 1e-9)
+        assertTrue(ballpoint.config.pressureEnabled)
+        assertEquals(0.50, ballpoint.config.pressureMinFactor, 1e-9)
+    }
+
+    @Test fun ballpointSettingsSurviveASave() {
+        val doc = InfiniteDocument()
+        val cfg = ToolConfig(
+            baseWidth = 3.5,
+            pressureEnabled = false,
+            pressureMinFactor = 0.75,
+            rgba = Rgba(7, 8, 9, 255),
+        )
+        doc.add(Stroke(Tool.BALLPOINT, cfg, mutableListOf(Sample(0.0, 0.0, 1.0), Sample(12.0, 0.0, 0.2))))
+        val back = roundTrip(doc).items[0] as Stroke
+        assertEquals(Tool.BALLPOINT, back.tool)
+        assertEquals(3.5, back.config.baseWidth, 1e-9)
+        assertFalse(back.config.pressureEnabled)
+        assertEquals(0.75, back.config.pressureMinFactor, 1e-9)
+        assertEquals(Rgba(7, 8, 9, 255), back.config.rgba)
+    }
+
+    @Test fun existingPenStrokesStillLoadAsPlainPen() {
+        val doc = readManifest(
+            """{"format":"xcanvas","items":[{"kind":"stroke","tool":"pen",
+               "config":{"base_width":4.5,"pressure_enabled":true,"pressure_min_factor":0.4},
+               "samples":[[0,0,1],[10,0,0.2]]}]}""",
+        )
+        val s = doc.items[0] as Stroke
+        assertEquals(Tool.PEN, s.tool)
+        assertEquals(4.5, s.config.baseWidth, 1e-9)
+        assertTrue(s.config.pressureEnabled)
+        assertEquals(0.4, s.config.pressureMinFactor, 1e-9)
+    }
+
+    @Test fun anUnknownBrushIdStillFallsBackToPen() {
+        val doc = readManifest(
+            """{"format":"xcanvas","items":[{"kind":"stroke","tool":"future-brush","samples":[[0,0,1]]}]}""",
+        )
+        assertEquals(Tool.PEN, (doc.items[0] as Stroke).tool)
     }
 
     @Test fun neonAndStraightSurvive() {

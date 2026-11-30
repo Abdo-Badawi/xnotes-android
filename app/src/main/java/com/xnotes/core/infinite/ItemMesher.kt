@@ -13,6 +13,7 @@ import com.xnotes.core.model.Stroke
 import com.xnotes.core.model.TapeItem
 import com.xnotes.core.model.TapePattern
 import com.xnotes.core.pal.FontSpec
+import com.xnotes.core.pal.RibbonSmoothing
 import com.xnotes.core.stroke.RibbonPoints
 import com.xnotes.core.tape.TapeGeometry
 import com.xnotes.core.tools.Tool
@@ -106,6 +107,64 @@ class MeshedItem(
  */
 object ItemMesher {
 
+    /**
+     * Scratch for [refinedRibbon]. [RibbonSmoothing.refine] needs flat arrays; the live tail is
+     * re-meshed every frame, so the buffers are reused per thread instead of allocated per run.
+     */
+    private class RefineScratch {
+        var inCenters = FloatArray(0)
+        var inRadii = FloatArray(0)
+        var outCenters = FloatArray(0)
+        var outRadii = FloatArray(0)
+    }
+
+    private val refineScratch = ThreadLocal.withInitial { RefineScratch() }
+
+    /** A refined run over [RefineScratch]'s output, read by the tessellator through [RibbonPoints]. */
+    private class RefinedRibbon(
+        private val centers: FloatArray,
+        private val radii: FloatArray,
+        override val pointCount: Int,
+    ) : RibbonPoints {
+        override fun cx(i: Int): Double = centers[2 * i].toDouble()
+        override fun cy(i: Int): Double = centers[2 * i + 1].toDouble()
+        override fun hw(i: Int): Double = radii[i].toDouble()
+        override val hasRails: Boolean get() = false
+        override fun leftX(i: Int): Double = 0.0
+        override fun leftY(i: Int): Double = 0.0
+        override fun rightX(i: Int): Double = 0.0
+        override fun rightY(i: Int): Double = 0.0
+    }
+
+    /**
+     * The same render-time refinement Skia draws with, ready for the GL tessellator. Returns null
+     * when the run is already dense/straight (nothing would be subdivided), so callers keep their
+     * original ribbon and pay nothing. A settled run only reads its own points, so a run meshed
+     * once cannot change when the later tail does; the tessellator's one-point overlap still owns
+     * the bridging segment.
+     */
+    private fun refinedRibbon(g: RibbonPoints, from: Int, count: Int): RibbonPoints? {
+        if (count < 3) return null
+        val max = count + (count - 1) * (RibbonSmoothing.MAX_STEPS - 1)
+        val sc = refineScratch.get()!!
+        if (sc.inCenters.size < count * 2) {
+            sc.inCenters = FloatArray(count * 2)
+            sc.inRadii = FloatArray(count)
+        }
+        if (sc.outCenters.size < max * 2) {
+            sc.outCenters = FloatArray(max * 2)
+            sc.outRadii = FloatArray(max)
+        }
+        for (k in 0 until count) {
+            val i = from + k
+            sc.inCenters[2 * k] = g.cx(i).toFloat()
+            sc.inCenters[2 * k + 1] = g.cy(i).toFloat()
+            sc.inRadii[k] = g.hw(i).toFloat()
+        }
+        val n = RibbonSmoothing.refine(sc.inCenters, sc.inRadii, 0, count, sc.outCenters, sc.outRadii)
+        return if (n > count) RefinedRibbon(sc.outCenters, sc.outRadii, n) else null
+    }
+
     fun mesh(item: CanvasItem, tolerance: Double = StrokeTessellator.DEFAULT_TOLERANCE): MeshedItem? =
         when (item) {
             is Stroke -> meshStroke(item, tolerance)
@@ -172,7 +231,9 @@ object ItemMesher {
     private fun meshStroke(stroke: Stroke, tolerance: Double): MeshedItem? {
         if (stroke.isEmpty) return null
         if (stroke.tool == Tool.DASHED) return meshDashed(stroke, tolerance)
-        val mesh = MeshClip.clip(StrokeTessellator.tessellate(stroke.geometry(), tolerance), stroke.cuts)
+        val geometry = stroke.geometry()
+        val g = refinedRibbon(geometry, 0, geometry.pointCount) ?: geometry
+        val mesh = MeshClip.clip(StrokeTessellator.tessellate(g, tolerance), stroke.cuts)
         if (mesh.isEmpty) return null
         if (stroke.config.neon && stroke.tool != Tool.HIGHLIGHTER) {
             return neonStroke(stroke, mesh, tolerance)
@@ -207,7 +268,12 @@ object ItemMesher {
                 dashPhase, tolerance,
             )
         } else {
-            StrokeTessellator.tessellate(ribbon, from, count, tolerance)
+            val refined = refinedRibbon(ribbon, from, count)
+            if (refined != null) {
+                StrokeTessellator.tessellate(refined, 0, refined.pointCount, tolerance)
+            } else {
+                StrokeTessellator.tessellate(ribbon, from, count, tolerance)
+            }
         }
         if (mesh.isEmpty) return null
         return MeshPart(mesh, stroke.renderColor, passFor(stroke))

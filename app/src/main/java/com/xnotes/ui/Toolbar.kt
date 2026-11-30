@@ -95,6 +95,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun toolbarToolIcons(): Map<Tool, ImageVector> = mapOf(
     Tool.PEN to ImageVector.vectorResource(R.drawable.ic_stroke_regular),
+    Tool.BALLPOINT to ImageVector.vectorResource(R.drawable.ic_stroke_ballpoint),
     Tool.DASHED to ImageVector.vectorResource(R.drawable.ic_stroke_dashed),
     Tool.CALLIGRAPHY to ImageVector.vectorResource(R.drawable.ic_stroke_calligraphy),
     Tool.SPEED to ImageVector.vectorResource(R.drawable.ic_stroke_speed),
@@ -233,8 +234,8 @@ private fun ToolbarItemView(
         ToolbarItem.SIDEBAR ->
             ToolbarIcon(XnotesIcons.sidebar, stringResource(R.string.side_panel), active = editor.sidebarVisible, shortcut = Keys.SIDEBAR) { editor.toggleSidebar() }
 
-        ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
-        ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER, ToolbarItem.PAN,
+        ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
+        ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER, ToolbarItem.PAN,
         ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.SCREENSHOT, ToolbarItem.SHAPE,
         ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.TAPE, ToolbarItem.INSERT_SPACE -> {
             val tool = Tool.fromId(item.id)
@@ -394,6 +395,7 @@ internal fun ToolButton(
 /** The single keys that arm a tool in a note (see [Editor.handleKeyDown]). */
 private val PAGED_TOOL_KEYS = mapOf(
     Tool.PEN to "P",
+    Tool.BALLPOINT to "B",
     Tool.CALLIGRAPHY to "C",
     Tool.HIGHLIGHTER to "H",
     Tool.ERASER to "E",

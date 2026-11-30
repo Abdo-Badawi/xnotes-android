@@ -1359,6 +1359,9 @@ class CanvasState(
         return res.coerceAtLeast(0.01)
     }
 
+    /** The device px per page px a page's caches are built at (clamped by [maxCachePx]). */
+    fun cacheResolution(page: Page): Double = clampedRes(page)
+
     fun cacheFor(page: Page): CacheEntry {
         val res = clampedRes(page)
         caches[page]?.let { if (it.usableFor(page, res)) return it }
@@ -1505,8 +1508,8 @@ class CanvasState(
             noteGeometryBuilt(page)
             return CacheEntry(emptyInkSurface, res, cover, empty = true)
         }
-        val w = ceil(cover.w * res).toInt().coerceAtLeast(1)
-        val h = ceil(cover.h * res).toInt().coerceAtLeast(1)
+        val w = InkGrid.surfacePx(cover.w, res)
+        val h = InkGrid.surfacePx(cover.h, res)
         val surface = surfaceFactory.create(w, h, 1.0)
         surface.fill(TRANSPARENT)
         val r = surface.renderer()
@@ -1672,8 +1675,8 @@ class CanvasState(
     ): CacheEntry? {
         if (token?.isCancelled == true) return null
         val cover = footprint(page)
-        val w = ceil(cover.w * res).toInt().coerceAtLeast(1)
-        val h = ceil(cover.h * res).toInt().coerceAtLeast(1)
+        val w = InkGrid.surfacePx(cover.w, res)
+        val h = InkGrid.surfacePx(cover.h, res)
         if (token?.isCancelled == true) return null
         val surface = surfaceFactory.create(w, h, 1.0)
         if (token?.isCancelled == true) {
@@ -1975,33 +1978,45 @@ class CanvasState(
     fun paintLiveStroke(r: Renderer, stroke: Stroke, pageIndex: Int = -1) {
         val res = (zoom * renderScale).coerceAtLeast(0.01)
         val cap = 2L * max(viewportW, 1) * max(viewportH, 1)
-        // Only the sharp layer is a screen-space raster to match. Below the cap the committed ink
-        // is the same filtered page cache live ink has always been drawn through, so leave that
-        // path untouched rather than making the live stroke briefly sharper than its pen-up result.
-        val grid = if (isPastResolutionCap() && rotationDeg == 0 && abs(res - zoom) < 1e-9) {
-            liveInkGrid(pageIndex)
-        } else {
-            null
-        }
-        if (!wetInk.paint(r, stroke, res, cap, grid?.x ?: Double.NaN, grid?.y ?: Double.NaN)) {
-            stroke.paint(r)
-        }
+        // Below the cap, match the settled page cache's snapped grid; past it, match the sharp
+        // viewport's device grid. Either way a surface pixel is a device pixel, so the live stroke
+        // and whatever replaces it at pen-up use the same raster grid.
+        val grid = if (rotationDeg == 0 && abs(res - zoom) < 1e-9) liveInkGrid(pageIndex) else null
+        val used = wetInk.paint(
+            r, stroke, res, cap,
+            grid?.x ?: Double.NaN, grid?.y ?: Double.NaN,
+            grid?.shiftX ?: 0.0, grid?.shiftY ?: 0.0,
+        )
+        debugLastLiveWet = used
+        if (!used) stroke.paint(r)
     }
 
+    /** A page-space grid point for the live wet surface, plus the device shift to apply to its blit. */
+    internal class LiveInkGrid(val x: Double, val y: Double, val shiftX: Double, val shiftY: Double)
+
     /**
-     * The page-space point that lands on device (0,0) for [pageIndex], or null when the index or
-     * the view cannot provide one. A wet surface anchored to this point has real device pixels, so
-     * its blit is a straight copy rather than a resample. Upright views only.
+     * The page-space point and device shift that put a wet surface on the same pixel grid as the
+     * layer that will replace it. Below the cache cap that is the snapped page cache; past it the
+     * sharp viewport, which is drawn at device pixels from the view's origin. Upright views only.
      */
-    internal fun liveInkGrid(pageIndex: Int): Pt? {
+    internal fun liveInkGrid(pageIndex: Int): LiveInkGrid? {
         if (rotationDeg != 0 || zoom <= 0.0 || !zoom.isFinite()) return null
         val page = document.pages.getOrNull(pageIndex) ?: return null
         val rect = pageRects.getOrNull(pageIndex) ?: return null
         val insets = insets(page)
         val origin = origin()
-        return Pt(
+        if (!isPastResolutionCap()) {
+            // The page cache starts at the footprint's top-left, so its page-space grid origin is
+            // -insets. Snap the footprint's device position, then shift the blit onto that pixel.
+            val ax = origin.x + zoom * rect.left
+            val ay = origin.y + zoom * rect.top
+            return LiveInkGrid(-insets.left, -insets.top, InkGrid.snap(ax) - ax, InkGrid.snap(ay) - ay)
+        }
+        return LiveInkGrid(
             -(origin.x / zoom + rect.left + insets.left),
             -(origin.y / zoom + rect.top + insets.top),
+            0.0,
+            0.0,
         )
     }
 
@@ -2330,6 +2345,16 @@ class CanvasState(
         return SharpBlit(f.base, f.ink, scale, o.x - scale * o0.x, o.y - scale * o0.y)
     }
 
+    /** Whether [sharpFrame] already covers the current view exactly (no pan or zoom since). */
+    fun sharpFrameCoversView(): Boolean {
+        val f = sharpFrame ?: return false
+        if (f.gen != sharpGen || pageFlipAnimating || (!verticalScroll && (flipOffsetX != 0.0 || f.row != currentRow))) return false
+        if (f.z != zoom) return false
+        val o = origin()
+        val o0 = originFor(f.sx, f.sy, f.z)
+        return o.x == o0.x && o.y == o0.y
+    }
+
     /** Drop the sharp viewport surface (e.g. once the zoom falls back below the cap). */
     fun clearSharpViewport() {
         cancelSharpRender()
@@ -2419,6 +2444,11 @@ class CanvasState(
                         // one is only dropped for GC because the Canvas may still hold it.
                         dropSharpFrame()
                         sharpFrame = SharpFrame(b, i, sx, sy, z, gen, row, seq)
+                        val down = debugPenDownNs
+                        if (down > 0L) {
+                            debugInkSharpMs = (System.nanoTime() - down) / 1_000_000L
+                            debugPenDownNs = 0L
+                        }
                         published = true
                         // Replay edits committed during the build; the item snapshot predates them.
                         for ((p, rect) in pendingSharpEdits) repairSharpInk(p, rect)
@@ -2543,6 +2573,32 @@ class CanvasState(
             Pt((viewportW - o.x) / z, (viewportH - o.y) / z),
         )
     }
+
+    // --- ink-path instrumentation (debug HUD only; never read by drawing) ---
+
+    /** Which ink path the last frame showed: page cache, wet cache, live pad or sharp viewport. */
+    var debugInkPath: String = "-"
+
+    /** Cache resolution, zoom and blit fractional offset/scale for the current page. */
+    var debugInkBlit: String = "-"
+
+    /** Whether the visible page's cache is clamped by [maxCachePx]. */
+    var debugInkCap: Boolean = false
+
+    /** Time from pen-down to the first sharp frame landing, or -1. */
+    var debugInkSharpMs: Long = -1L
+
+    /** MSAA samples granted to the live path, or -1 when the paged front buffer is in use. */
+    var debugInkMsaa: Int = -1
+
+    /** A one-line warning for the HUD when a live path is not pixel-exact or lacks MSAA. */
+    var debugInkWarn: String = ""
+
+    /** Set by the interaction layer at pen-down; used only to time the sharp frame. */
+    var debugPenDownNs: Long = 0L
+
+    /** Whether the last [paintLiveStroke] used the wet cache (rather than a whole redraw). */
+    var debugLastLiveWet: Boolean = false
 
     /** A read-only count of the live page caches and their bitmap bytes, for the debug overlay. */
     class CacheSnapshot(

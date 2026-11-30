@@ -47,13 +47,20 @@ class LiveInkParityTest {
         return stroke
     }
 
-    private fun assertOnDeviceGrid(dest: Rect, grid: Pt, res: Double, what: String) {
-        val l = (dest.left - grid.x) * res
-        val t = (dest.top - grid.y) * res
-        val r = (dest.right - grid.x) * res
-        val b = (dest.bottom - grid.y) * res
-        for ((name, v) in listOf("left" to l, "top" to t, "right" to r, "bottom" to b)) {
-            assertEquals("$what: $name is off the device grid", round(v).toDouble(), v, 1e-6)
+    private fun assertOnDeviceGrid(st: CanvasState, page: Page, dest: Rect, what: String) {
+        val o = st.origin()
+        val z = st.zoom
+        val pr = st.pageRects[0]
+        val i = st.insets(page)
+        val xs = listOf("left" to dest.left, "right" to dest.right)
+        val ys = listOf("top" to dest.top, "bottom" to dest.bottom)
+        for ((name, v) in xs) {
+            val device = o.x + z * (pr.left + i.left + v)
+            assertEquals("$what: $name is off the device grid", round(device), device, 1e-6)
+        }
+        for ((name, v) in ys) {
+            val device = o.y + z * (pr.top + i.top + v)
+            assertEquals("$what: $name is off the device grid", round(device), device, 1e-6)
         }
     }
 
@@ -61,16 +68,16 @@ class LiveInkParityTest {
     fun liveInkBlitLandsOnTheDevicePixelGridAtEveryZoom() {
         val st = state()
         st.maxCachePx = 100.0 // the sharp layer is active at every zoom in this test
+        val page = st.document.pages[0]
         val stroke = liveStroke()
         for (zoom in listOf(1.0, 2.0, 4.0)) {
             st.zoom = zoom
             val screen = FakeRenderer()
             st.paintLiveStroke(screen, stroke, 0)
-            val grid = st.liveInkGrid(0)
-            assertTrue("a grid is available at $zoom", grid != null)
+            assertTrue("a grid is available at $zoom", st.liveInkGrid(0) != null)
             val dest = screen.exactRasterDests.lastOrNull()
             assertTrue("the live surface used the exact blit at $zoom", dest != null)
-            assertOnDeviceGrid(dest!!, grid!!, zoom, "zoom $zoom")
+            assertOnDeviceGrid(st, page, dest!!, "zoom $zoom")
             val surface = factory.created.last()
             assertEquals("live raster width is one device pixel per surface pixel at $zoom",
                 surface.width.toDouble(), dest.w * zoom, 1e-6)
@@ -79,15 +86,40 @@ class LiveInkParityTest {
     }
 
     @Test
-    fun belowTheCacheCapKeepsTheExistingFilteredBlit() {
+    fun ballpointUsesTheSameExactLiveGrid() {
+        val st = state()
+        st.maxCachePx = 4096.0
+        st.zoom = 2.0
+        val page = st.document.pages[0]
+        val stroke = Stroke(Tool.BALLPOINT, ToolDefaults.configFor(Tool.BALLPOINT))
+        stroke.finished = false
+        for (i in 0 until 140) {
+            stroke.addSample(Sample(60.0 + i * 0.7, 80.0 + sin(i * 0.17) * 10.0, 0.65, i * 4.0))
+        }
+        val screen = FakeRenderer()
+        st.paintLiveStroke(screen, stroke, 0)
+        assertTrue("ballpoint is wet-cacheable", stroke.wetCacheable)
+        val dest = screen.exactRasterDests.single()
+        assertOnDeviceGrid(st, page, dest, "ballpoint")
+        val surface = factory.created.last()
+        assertEquals(surface.width.toDouble(), dest.w * st.zoom, 1e-6)
+        assertEquals(surface.height.toDouble(), dest.h * st.zoom, 1e-6)
+    }
+
+    @Test
+    fun belowTheCacheCapUsesThePageCacheGridToo() {
         val st = state()
         st.maxCachePx = 4096.0
         st.zoom = 1.0
+        val page = st.document.pages[0]
         val screen = FakeRenderer()
         st.paintLiveStroke(screen, liveStroke(), 0)
         assertFalse("this view is deliberately below the sharp cap", st.isPastResolutionCap())
-        assertTrue("the filtered path changed below the cap", screen.exactRasterDests.isEmpty())
-        assertTrue("the live stroke was not blitted at all", screen.rasterDests.isNotEmpty())
+        val dest = screen.exactRasterDests.single()
+        assertOnDeviceGrid(st, page, dest, "below cap")
+        val surface = factory.created.last()
+        assertEquals(surface.width.toDouble(), dest.w * st.zoom, 1e-6)
+        assertEquals(surface.height.toDouble(), dest.h * st.zoom, 1e-6)
     }
 
     @Test
@@ -95,10 +127,10 @@ class LiveInkParityTest {
         val st = state()
         st.maxCachePx = 100.0 // page long edge * zoom is well past the cap
         st.zoom = 6.0
+        val page = st.document.pages[0]
         val screen = FakeRenderer()
         st.paintLiveStroke(screen, liveStroke(), 0)
-        val grid = st.liveInkGrid(0)!!
-        assertOnDeviceGrid(screen.exactRasterDests.single(), grid, st.zoom, "deep zoom")
+        assertOnDeviceGrid(st, page, screen.exactRasterDests.single(), "deep zoom")
         assertTrue("the sharp layer is the one being matched", st.isPastResolutionCap())
     }
 
@@ -106,16 +138,16 @@ class LiveInkParityTest {
     fun growingTheLiveSurfaceStaysOnTheGrid() {
         val st = state()
         st.zoom = 4.0
+        val page = st.document.pages[0]
         val stroke = Stroke(Tool.PEN, ToolDefaults.configFor(Tool.PEN))
         stroke.finished = false
-        val grid = st.liveInkGrid(0)!!
         var blits = 0
         for (i in 0 until 900) {
             stroke.addSample(Sample(20.0 + i * 1.1, 200.0 + sin(i * 0.05) * 40.0, 0.6, i * 5.0))
             val screen = FakeRenderer()
             st.paintLiveStroke(screen, stroke, 0)
             for (dest in screen.exactRasterDests) {
-                assertOnDeviceGrid(dest, grid, st.zoom, "growth frame $i")
+                assertOnDeviceGrid(st, page, dest, "growth frame $i")
                 blits++
             }
         }

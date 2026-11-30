@@ -4,6 +4,7 @@
 
     <!-- Tools and toolbar items -->
     <string name="tool_pen">Pen</string>
+    <string name="tool_ballpoint">Ballpoint</string>
     <string name="tool_dashed">Dashed</string>
     <string name="tool_calligraphy">Calligraphy</string>
     <string name="tool_speed">Speed</string>

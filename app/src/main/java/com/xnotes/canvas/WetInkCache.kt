@@ -67,6 +67,10 @@ class WetInkCache(private val surfaceFactory: SurfaceFactory) {
      * point at the view's origin). When they are finite the surface is anchored to that device
      * pixel grid and blitted as an exact 1:1 copy, so the live raster is the same raster the
      * canvas would produce directly at [res]. Without them the old filtered blit is kept.
+     *
+     * [shiftX]/[shiftY] move the blit by a sub-pixel device offset (page-space units are divided
+     * by [res]) so a surface anchored to one grid can land on another, e.g. the page cache's
+     * snapped grid below the resolution cap.
      */
     fun paint(
         r: Renderer,
@@ -75,6 +79,8 @@ class WetInkCache(private val surfaceFactory: SurfaceFactory) {
         maxPixels: Long,
         gridX: Double = Double.NaN,
         gridY: Double = Double.NaN,
+        shiftX: Double = 0.0,
+        shiftY: Double = 0.0,
     ): Boolean {
         val ribbon = stroke.wetRibbon ?: return false
         if (!stroke.wetCacheable) return false
@@ -90,7 +96,19 @@ class WetInkCache(private val surfaceFactory: SurfaceFactory) {
         if (!ensureRoom(ribbon.bounds(), maxPixels, gridX, gridY)) return false
         bake(stroke, ribbon, settled)
         val s = surface ?: return false
-        if (aligned) r.drawRasterExact(s, cover) else r.drawRaster(s, cover)
+        if (aligned) {
+            r.drawRasterExact(
+                s,
+                Rect(
+                    cover.left + shiftX / res,
+                    cover.top + shiftY / res,
+                    s.width / res,
+                    s.height / res,
+                ),
+            )
+        } else {
+            r.drawRaster(s, cover)
+        }
         // One point back, so the live run and the baked one share a disc and cannot leave a gap,
         // and it starts exactly where the baked run's dash pattern got to.
         val from = max(baked - 1, 0)
