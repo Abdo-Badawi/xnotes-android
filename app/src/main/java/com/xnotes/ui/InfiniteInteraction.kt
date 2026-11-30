@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import com.xnotes.canvas.HandleId
 import com.xnotes.canvas.InteractionController
 import com.xnotes.canvas.ResizeMath
+import com.xnotes.canvas.RulerButton
 import com.xnotes.canvas.SelectionMath
 import com.xnotes.canvas.StylusButtonLatch
 import com.xnotes.core.geometry.Affine
@@ -47,10 +48,16 @@ import com.xnotes.core.tools.ShapeConfig
 import com.xnotes.core.tools.Tool
 import com.xnotes.core.tools.ToolConfig
 import com.xnotes.core.tools.ToolConversions
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.min
 
 /** What the current gesture is doing. */
-enum class CanvasPointerMode { IDLE, PAN, PINCH, DRAW, ERASE, SHAPE, BAND, LASSO, MOVE, RESIZE, ROTATE, VERTEX, POLYGON, CONNECT, JOINT, SLIDE, TAPE }
+enum class CanvasPointerMode {
+    IDLE, PAN, PINCH, DRAW, ERASE, SHAPE, BAND, LASSO, MOVE, RESIZE, ROTATE, VERTEX, POLYGON,
+    CONNECT, JOINT, SLIDE, TAPE, RULER_MOVE, RULER_ROTATE,
+}
 
 /**
  * Gestures on the infinite canvas.
@@ -133,7 +140,22 @@ class InfiniteInteraction(
     private val onPeelTape: (TapeItem) -> Unit = {},
     /** The view was panned or pinched by hand, as distinct from moved by the app. */
     private val onUserMovedView: () -> Unit = {},
+    /** The canvas straightedge, shared with the host so its toolbar and overlay can see it. */
+    private val ruler: com.xnotes.canvas.Ruler = com.xnotes.canvas.Ruler(),
+    /** The ruler moved, turned or changed a lock: repaint the host's overlay. */
+    private val onRulerChanged: () -> Unit = {},
 ) {
+
+    // Ruler drag state, in viewport pixels.
+    private var rulerGrabOffset = Pt.ZERO
+    private var rulerRotateSign = 1.0
+    private var rulerSnapEngaged = false
+    private var rulerSnapTopSide = false
+
+    /** Forget the magnet when the ruler is toggled, so the next stroke starts unclamped. */
+    fun resetRulerSnap() {
+        rulerSnapEngaged = false
+    }
 
     private val choreographer = Choreographer.getInstance()
 
@@ -152,6 +174,12 @@ class InfiniteInteraction(
 
         /** Past this many connection points on screen, none are marked. */
         const val MAX_MARKS = 4000
+
+        /** Ruler hit radii in dp, and the stylus margin that lets ink run along the edge. */
+        const val RULER_HANDLE_HIT_DP = 18.0
+        const val RULER_BUTTON_HIT_DP = 12.0
+        const val RULER_STYLUS_EDGE_DP = 8.0
+        const val RULER_SNAP_DP = 12.0
     }
 
     /** The armed tool. */
@@ -491,6 +519,8 @@ class InfiniteInteraction(
             mode = CanvasPointerMode.IDLE
             return
         }
+        // The straightedge sits over the canvas: its handles, locks and body take the press first.
+        if (handleRulerDown(e.getX(0).toDouble(), e.getY(0).toDouble(), e)) return
         // A press off an open label: a finger's tap ends the edit and its drag scrolls with it kept
         // open, as on a note; anything else ends it and goes on as usual.
         if (isEditingText()) {
@@ -572,6 +602,97 @@ class InfiniteInteraction(
             effective == Tool.TAPE -> beginTape(vx, vy)
             else -> beginPan(vx, vy, fromPenButton = buttonHeld && penButtonTool == Tool.PAN)
         }
+    }
+
+    // --- ruler ---
+
+    private fun rulerHandleDist(): Double = 0.30 * min(viewport.widthPx, viewport.heightPx).toDouble()
+
+    /** The ruler's handles, locks and body take a press before any tool; true when they did. */
+    private fun handleRulerDown(vx: Double, vy: Double, e: MotionEvent): Boolean {
+        if (!ruler.visible) return false
+        val v = Pt(vx, vy)
+        val density = devicePxPerDp()
+        val handle = ruler.hitHandle(
+            v, rulerHandleDist(),
+            (RULER_HANDLE_HIT_DP * density).coerceAtLeast(ruler.handleRadiusPx()),
+        )
+        if (handle != null && !ruler.lockAngle) {
+            drawingPointerId = e.getPointerId(0)
+            drawingIsStylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+            rulerRotateSign = if (handle == 0) 1.0 else -1.0
+            mode = CanvasPointerMode.RULER_ROTATE
+            return true
+        }
+        val button = ruler.hitButton(v, (RULER_BUTTON_HIT_DP * density).coerceAtLeast(ruler.buttonRadiusPx()))
+        if (button != null) {
+            when (button) {
+                RulerButton.LOCK_POS -> ruler.lockPosition = !ruler.lockPosition
+                RulerButton.LOCK_ANGLE -> ruler.lockAngle = !ruler.lockAngle
+            }
+            mode = CanvasPointerMode.IDLE
+            onRulerChanged()
+            requestRender()
+            return true
+        }
+        val half = ruler.thicknessPx / 2.0
+        // A stylus may draw along the edge; only its inner band grabs, as on the paged canvas.
+        val grabBand = if (e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
+            (half - RULER_STYLUS_EDGE_DP * density).coerceAtLeast(0.0)
+        } else {
+            half
+        }
+        if (abs(ruler.signedAcross(v)) <= grabBand) {
+            if (ruler.lockPosition) {
+                mode = CanvasPointerMode.IDLE
+                return true
+            }
+            drawingPointerId = e.getPointerId(0)
+            drawingIsStylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+            rulerGrabOffset = ruler.center - v
+            mode = CanvasPointerMode.RULER_MOVE
+            return true
+        }
+        return false
+    }
+
+    private fun updateRulerMove(e: MotionEvent) {
+        val idx = e.findPointerIndex(drawingPointerId).coerceAtLeast(0)
+        ruler.center = Pt(e.getX(idx).toDouble(), e.getY(idx).toDouble()) + rulerGrabOffset
+        onRulerChanged()
+        requestRender()
+    }
+
+    private fun updateRulerRotate(e: MotionEvent) {
+        if (ruler.lockAngle) return
+        val idx = e.findPointerIndex(drawingPointerId).coerceAtLeast(0)
+        val v = (Pt(e.getX(idx).toDouble(), e.getY(idx).toDouble()) - ruler.center) * rulerRotateSign
+        if (v.length() < 1e-3) return
+        ruler.angleRad = com.xnotes.canvas.Ruler.snapToAxes(atan2(v.y, v.x))
+        onRulerChanged()
+        requestRender()
+    }
+
+    /** Snap a viewport draw point onto the ruler's near edge, as the paged canvas does. */
+    private fun magnetize(vp: Pt): Pt {
+        if (!ruler.visible) return vp
+        val half = ruler.thicknessPx / 2.0
+        val band = RULER_SNAP_DP * devicePxPerDp()
+        val across = ruler.signedAcross(vp)
+        val active = when {
+            rulerSnapEngaged -> {
+                val retreated = if (rulerSnapTopSide) across > half + band else across < -(half + band)
+                if (retreated) rulerSnapEngaged = false
+                rulerSnapEngaged
+            }
+            abs(across) <= half + band -> {
+                rulerSnapTopSide = across >= 0.0
+                rulerSnapEngaged = true
+                true
+            }
+            else -> false
+        }
+        return if (active) ruler.projectToEdge(vp, rulerSnapTopSide) else vp
     }
 
     // --- long press: grab an item, or the paste menu on empty canvas ---
@@ -657,6 +778,7 @@ class InfiniteInteraction(
 
     private fun handlePointerDown(e: MotionEvent) {
         cancelLongPress() // a second finger is a pinch, never a held press
+        if (mode == CanvasPointerMode.RULER_MOVE || mode == CanvasPointerMode.RULER_ROTATE) return
         // A stylus stroke ignores an incidental palm or second finger; a finger stroke yields to a
         // pinch, since two fingers can only mean a zoom.
         if (mode == CanvasPointerMode.DRAW && drawingIsStylus) return
@@ -727,6 +849,8 @@ class InfiniteInteraction(
             }
             CanvasPointerMode.PINCH -> updatePinch(e)
             CanvasPointerMode.DRAW -> extendDraw(e)
+            CanvasPointerMode.RULER_MOVE -> updateRulerMove(e)
+            CanvasPointerMode.RULER_ROTATE -> updateRulerRotate(e)
             CanvasPointerMode.ERASE -> extendErase(e)
             CanvasPointerMode.SHAPE -> extendShape(e.getX(0).toDouble(), e.getY(0).toDouble())
             CanvasPointerMode.TAPE -> extendTape(e.getX(0).toDouble(), e.getY(0).toDouble())
@@ -866,6 +990,7 @@ class InfiniteInteraction(
     // --- drawing ---
 
     private fun beginDraw(vx: Double, vy: Double, drawTool: Tool, e: MotionEvent) {
+        rulerSnapEngaged = false
         val base0 = configFor(drawTool)
         val base = inputStrokeColor?.let { base0.copy(rgba = it) } ?: base0
         inputStrokeColor = null
@@ -896,7 +1021,7 @@ class InfiniteInteraction(
         // left running keeps the buffer queue full and puts a frame of lag under the pen.
         setInteractive(false, false)
         strokeStartTimeMs = e.eventTime
-        val p = viewport.viewportToContent(Pt(vx, vy))
+        val p = viewport.viewportToContent(magnetize(Pt(vx, vy)))
         stroke.addSample(Sample(p.x, p.y, pressureOf(e, 0)))
         steadier = Stabilizer.forStroke(config.stabilize && !straight, config.stabilizeTrail, config.stabilizeCrossover, speedScale)
         steadier?.start(p.x, p.y, 0.0)
@@ -942,7 +1067,7 @@ class InfiniteInteraction(
 
     private fun addStrokePoint(vx: Double, vy: Double, pressure: Double, timeMs: Long, force: Boolean) {
         val stroke = liveStroke ?: return
-        val nib = viewport.viewportToContent(Pt(vx, vy))
+        val nib = viewport.viewportToContent(magnetize(Pt(vx, vy)))
         var t = (timeMs - strokeStartTimeMs).toDouble()
         if (stroke.straight) {
             stroke.setStraightEnd(Sample(nib.x, nib.y, pressure.coerceIn(0.0, 1.0), t))

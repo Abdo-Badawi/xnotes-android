@@ -582,6 +582,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var canvasToolbarLayout by mutableStateOf(ToolbarLayout.CANVAS_DEFAULT)
         private set
 
+    /** The canvas floating bar's short row, editable independently of the note short row. */
+    var canvasCompactToolbarLayout by mutableStateOf(ToolbarLayout.CANVAS_COMPACT_DEFAULT)
+        private set
+
     /** The floating bar's short row. Its own layout: the short row is not the full bar. */
     var compactToolbarLayout by mutableStateOf(ToolbarLayout.COMPACT_DEFAULT)
         private set
@@ -2813,6 +2817,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         toolbarColorCount = settings.toolbarColorCount
         toolbarLayout = settings.toolbarLayout
         canvasToolbarLayout = settings.canvasToolbarLayout
+        canvasCompactToolbarLayout = settings.canvasCompactToolbarLayout
         compactToolbarLayout = settings.compactToolbarLayout
         activeColorIndex = settings.activeColor.coerceIn(0, toolbarColorCount - 1)
         // Render always at 1x (the DPI/supersampling control was removed).
@@ -3072,6 +3077,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         canvasToolbarLayout = layout
         infiniteOrNull?.toolbarLayout = layout
         settings = settings.copy(canvasToolbarLayout = layout)
+        settingsRepo.save(settings)
+    }
+
+    /** The same, for the canvas floating bar's short row. */
+    fun applyCanvasCompactToolbarLayout(layout: ToolbarLayout) {
+        canvasCompactToolbarLayout = layout
+        settings = settings.copy(canvasCompactToolbarLayout = layout)
         settingsRepo.save(settings)
     }
 

@@ -158,6 +158,7 @@ fun PreferencesPane(
         // The bounds are keyed by item and the two bars share most items, so stale entries from
         // the other tab would aim a drop at a chip that is no longer there.
         mainToolbar.reset()
+        compactToolbar.reset()
     }
 
     // A tap on empty space dismisses the template field's focus; children consume their own taps.
@@ -602,6 +603,10 @@ fun PreferencesPane(
                 color = palette.textDim.toComposeColor(),
                 fontSize = 12.sp,
             )
+            val shortLayout = if (canvasTab) editor.canvasCompactToolbarLayout else editor.compactToolbarLayout
+            val applyShort: (com.xnotes.core.tools.ToolbarLayout) -> Unit = {
+                if (canvasTab) editor.applyCanvasCompactToolbarLayout(it) else editor.applyCompactToolbarLayout(it)
+            }
             FieldLabel(stringResource(R.string.pref_toolbar_short_size, (look.shortScale * 100).roundToInt()))
             Slider(
                 value = look.shortScale,
@@ -617,15 +622,17 @@ fun PreferencesPane(
             ) {
                 Spacer(Modifier.weight(1f))
                 TextButton(
-                    onClick = { editor.applyCompactToolbarLayout(ToolbarLayout.COMPACT_DEFAULT) },
+                    onClick = {
+                        applyShort(if (canvasTab) ToolbarLayout.CANVAS_COMPACT_DEFAULT else ToolbarLayout.COMPACT_DEFAULT)
+                    },
                 ) { Text(stringResource(R.string.reset), fontSize = 13.sp) }
             }
             ToolbarCustomizer(
-                layout = editor.compactToolbarLayout,
+                layout = shortLayout,
                 state = compactToolbar,
                 scrollState = scrollState,
                 viewport = viewport,
-                onApply = { editor.applyCompactToolbarLayout(it) },
+                onApply = applyShort,
             )
 
             HorizontalDivider(color = palette.border.toComposeColor())
@@ -652,8 +659,13 @@ fun PreferencesPane(
             if (ghostChip != null) {
                 Box(Modifier.offset { IntOffset(gx, gy) }) { ToolbarDragGhost(ghostChip) }
             } else if (ghostSecIdx != null) {
-                val edited = if (ghost === compactToolbar) editor.compactToolbarLayout
-                    else if (canvasTab) editor.canvasToolbarLayout else editor.toolbarLayout
+                val edited = if (ghost === compactToolbar) {
+                    if (canvasTab) editor.canvasCompactToolbarLayout else editor.compactToolbarLayout
+                } else if (canvasTab) {
+                    editor.canvasToolbarLayout
+                } else {
+                    editor.toolbarLayout
+                }
                 val sectionG = edited.sections.getOrNull(ghostSecIdx)
                 val widthG = ghost.sectionBounds[ghostSecIdx]?.width
                 if (sectionG != null && widthG != null) {

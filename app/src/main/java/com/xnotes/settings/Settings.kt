@@ -56,6 +56,8 @@ data class Settings(
     val toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
     /** The infinite canvas's own bar. A separate layout because the two hold different items. */
     val canvasToolbarLayout: ToolbarLayout = ToolbarLayout.CANVAS_DEFAULT,
+    /** The canvas floating bar's short row; independently editable from the note short row. */
+    val canvasCompactToolbarLayout: ToolbarLayout = ToolbarLayout.CANVAS_COMPACT_DEFAULT,
     /** The floating bar's short row, edited on its own from Preferences. */
     val compactToolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_DEFAULT,
     val activeColor: Int = 0,
@@ -123,6 +125,7 @@ data class Settings(
             .put("toolbar_color_count", toolbarColorCount)
             .put("toolbar_layout", toolbarLayoutJson(toolbarLayout))
             .put("canvas_toolbar_layout", toolbarLayoutJson(canvasToolbarLayout))
+            .put("canvas_compact_toolbar_layout", toolbarLayoutJson(canvasCompactToolbarLayout))
             .put("compact_toolbar_layout", toolbarLayoutJson(compactToolbarLayout))
             .put("active_color", activeColor)
             .put("last_tool", lastTool.id)
@@ -178,6 +181,12 @@ data class Settings(
                     o.optJSONObject("canvas_toolbar_layout"),
                     ToolbarLayout.CANVAS_ITEMS,
                     ToolbarLayout.CANVAS_DEFAULT,
+                ),
+                canvasCompactToolbarLayout = toolbarLayout(
+                    o.optJSONObject("canvas_compact_toolbar_layout"),
+                    ToolbarLayout.CANVAS_ITEMS,
+                    ToolbarLayout.CANVAS_COMPACT_DEFAULT,
+                    appendedVisible = false,
                 ),
                 compactToolbarLayout = toolbarLayout(
                     o.optJSONObject("compact_toolbar_layout"),

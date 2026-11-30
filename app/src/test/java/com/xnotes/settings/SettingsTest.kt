@@ -432,6 +432,18 @@ class SettingsTest {
         assertTrue(visible < back.compactToolbarLayout.sections.flatMap { it.entries }.size)
     }
 
+    @Test fun canvasCompactToolbarLayoutDefaultsWhenAbsent() {
+        assertEquals(ToolbarLayout.CANVAS_COMPACT_DEFAULT, Settings.fromJson(JSONObject()).canvasCompactToolbarLayout)
+    }
+
+    @Test fun canvasCompactToolbarLayoutRoundTripsShort() {
+        val custom = ToolbarLayout.CANVAS_COMPACT_DEFAULT.toggleVisible(0, 0)
+        val back = Settings.fromJson(Settings(canvasCompactToolbarLayout = custom).toJson())
+        assertEquals(custom, back.canvasCompactToolbarLayout)
+        val visible = back.canvasCompactToolbarLayout.sections.flatMap { it.entries }.count { it.visible }
+        assertTrue(visible < back.canvasCompactToolbarLayout.sections.flatMap { it.entries }.size)
+    }
+
     @Test fun tapGesturesDefaultToNone() {
         val p = Preferences.fromJson(JSONObject())
         assertEquals("none", p.twoFingerTap)

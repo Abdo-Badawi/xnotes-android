@@ -136,16 +136,11 @@ fun Toolbar(
     var switcherIndex by remember { mutableStateOf<Int?>(null) }
     var renaming by remember { mutableStateOf(false) }
     // The three-state host supplies these; a docked bar leaves them null and looks unchanged.
-    val drag = LocalToolbarDrag.current
     val onExpand = LocalToolbarExpand.current
     val onCollapse = LocalToolbarCollapse.current
     val trailing: (@Composable () -> Unit)? =
-        if (drag == null && onExpand == null && onCollapse == null && onClosePane == null) null else {
+        if (onExpand == null && onCollapse == null && onClosePane == null) null else {
             {
-                drag?.let {
-                    ToolbarDragHandle(it)
-                    if (onExpand != null || onCollapse != null || onClosePane != null) Separator()
-                }
                 onExpand?.let {
                     ToolbarIcon(XnotesIcons.more, stringResource(R.string.toolbar_expand)) { it() }
                     if (onCollapse != null || onClosePane != null) Separator()

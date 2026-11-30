@@ -167,6 +167,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         /** Later-added items that belong beside an existing one in stored layouts. */
         private val INSERT_AFTER = mapOf(
             ToolbarItem.BALLPOINT to ToolbarItem.PEN,
+            ToolbarItem.RULER to ToolbarItem.SHAPE,
             ToolbarItem.TEXT_BOX to ToolbarItem.TEXT,
             ToolbarItem.VIEW to ToolbarItem.STYLES,
             ToolbarItem.MARGINS to ToolbarItem.STYLES,
@@ -190,10 +191,11 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
             ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.WAND,
-            ToolbarItem.TAPE, ToolbarItem.SHAPE,
+            ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.CALCULATOR,
             ToolbarItem.IMAGE, ToolbarItem.COLORS, ToolbarItem.UNDO, ToolbarItem.REDO,
-            ToolbarItem.STYLES, ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP,
-            ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK,
+            ToolbarItem.STYLES, ToolbarItem.INPUT_CUSTOM,
+            ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP,
+            ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK, ToolbarItem.FULLSCREEN,
         )
 
         /** Everything the paged bar can hold: the whole enum bar the two canvas-only additions. Insert space is the note bar's alone. */
@@ -237,7 +239,21 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarLayout(shown + ToolbarSection(extras))
         }
 
-        /** Mirrors the hardcoded canvas bar (see InfiniteToolbar.kt). */
+        /** The canvas's floating short row: the same reading/drawing essentials as the paged one. */
+        val CANVAS_COMPACT_DEFAULT: ToolbarLayout = run {
+            val shown = listOf(
+                listOf(ToolbarItem.PAN, ToolbarItem.PEN, ToolbarItem.BALLPOINT),
+                listOf(ToolbarItem.COLORS),
+                listOf(ToolbarItem.ERASER),
+            ).map { g -> ToolbarSection(g.map { ToolbarEntry(it, true) }) }
+            val visibleItems = shown.flatMap { s -> s.entries }.map { it.item }.toSet()
+            val extras = ToolbarItem.entries
+                .filter { it in CANVAS_ITEMS && it !in visibleItems }
+                .map { ToolbarEntry(it, false) }
+            ToolbarLayout(shown + ToolbarSection(extras))
+        }
+
+        /** Mirrors the paged bar's grouping for everything the canvas can do, plus its own extras. */
         val CANVAS_DEFAULT: ToolbarLayout = of(
             listOf(ToolbarItem.HOME, ToolbarItem.TITLE),
             listOf(
@@ -245,12 +261,13 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ),
             listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO),
-            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE),
+            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.CALCULATOR),
             listOf(ToolbarItem.IMAGE),
             listOf(ToolbarItem.COLORS),
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),
-            listOf(ToolbarItem.STYLES, ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP),
+            listOf(ToolbarItem.STYLES, ToolbarItem.INPUT_CUSTOM, ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP),
             listOf(ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK),
+            listOf(ToolbarItem.FULLSCREEN),
         )
 
         private fun of(vararg groups: List<ToolbarItem>): ToolbarLayout =

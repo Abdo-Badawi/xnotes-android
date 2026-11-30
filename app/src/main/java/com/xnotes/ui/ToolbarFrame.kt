@@ -2,6 +2,7 @@ package com.xnotes.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -151,6 +153,7 @@ internal fun ToolbarFrame(
 ) {
     val look = LocalToolbarLook.current
     val bar = barMetrics(look.size, LocalToolbarScale.current).copy(vertical = look.position.vertical)
+    val drag = LocalToolbarDrag.current
     val glide = remember { ToolGlide() }
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.extraLarge
@@ -178,10 +181,20 @@ internal fun ToolbarFrame(
         ToolbarPosition.LEFT -> TipSide.RIGHT
         ToolbarPosition.RIGHT -> TipSide.LEFT
     }
+    val dragBody = if (drag == null) Modifier else Modifier.pointerInput(drag) {
+        detectDragGestures(
+            onDrag = { change, amount ->
+                change.consume()
+                drag.onDrag(amount)
+            },
+            onDragEnd = { drag.onDragEnd() },
+            onDragCancel = { drag.onDragEnd() },
+        )
+    }
     CompositionLocalProvider(LocalToolGlide provides glide, LocalBar provides bar, LocalMenuOffset provides menuOffset, LocalTipSide provides tipSide) {
         if (bar.vertical) {
             Column(
-                stretch.width(bar.thickness).then(surface),
+                stretch.width(bar.thickness).then(surface).then(dragBody),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(
@@ -196,7 +209,7 @@ internal fun ToolbarFrame(
             }
         } else {
             Row(
-                stretch.height(bar.thickness).then(surface),
+                stretch.height(bar.thickness).then(surface).then(dragBody),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(

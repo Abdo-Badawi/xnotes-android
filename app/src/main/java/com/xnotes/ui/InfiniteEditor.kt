@@ -92,6 +92,15 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
 
     val history = History()
 
+    /** The magnetic straightedge, shared with the interaction layer that owns its gestures. */
+    val ruler = com.xnotes.canvas.Ruler()
+
+    /** Mirrored from [ruler] for the toolbar and overlay; bumped on every ruler change. */
+    var rulerVisible by mutableStateOf(false)
+        private set
+    var rulerTick by mutableStateOf(0)
+        private set
+
     val view = InfiniteCanvasView(appContext)
 
     /** The front buffer wet ink goes into, above [view] and transparent whenever no pen is down. */
@@ -143,6 +152,8 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         onAudioTap = { tapAudio(it) },
         onPeelTape = { peelTape(it) },
         onUserMovedView = { AudioPlayback.userMoved(this) },
+        ruler = ruler,
+        onRulerChanged = { rulerTick++ },
     )
 
     private val devicePxPerDp = appContext.resources.displayMetrics.density.toDouble()
@@ -2139,6 +2150,18 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     fun toggleZoomLock() {
         zoomLocked = !zoomLocked
         interaction.zoomLocked = zoomLocked
+    }
+
+    /** Toggle the magnetic ruler; the first show places it across the current view. */
+    fun toggleRuler() {
+        ruler.visible = !ruler.visible
+        if (ruler.visible && !ruler.initialized) {
+            ruler.placeDefault(viewport.widthPx.toDouble(), viewport.heightPx.toDouble(), devicePxPerDp)
+        }
+        interaction.resetRulerSnap()
+        rulerVisible = ruler.visible
+        rulerTick++
+        view.publish()
     }
 
     /** Adopt the configured zoom range, then pull the current zoom back into it. */

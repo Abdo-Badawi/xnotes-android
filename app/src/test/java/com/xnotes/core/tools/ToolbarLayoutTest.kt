@@ -201,6 +201,23 @@ class ToolbarLayoutTest {
         assertTrue(ToolbarItem.MINIMAP !in ToolbarLayout.NOTE_ITEMS)
         assertTrue(ToolbarItem.PAGE_NAV !in ToolbarLayout.CANVAS_ITEMS)
         assertTrue(ToolbarItem.TEXT !in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.MARKUP !in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.CALCULATOR in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.RULER in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.INPUT_CUSTOM in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.STYLES in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.WAYPOINTS in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.MINIMAP in ToolbarLayout.CANVAS_ITEMS)
+    }
+
+    @Test fun theCanvasShortRowHoldsOnlyCanvasItems() {
+        val items = ToolbarLayout.CANVAS_COMPACT_DEFAULT.items()
+        assertEquals(ToolbarLayout.CANVAS_ITEMS, items.toSet())
+        val shown = ToolbarLayout.CANVAS_COMPACT_DEFAULT.visibleSections.flatMap { it.visibleEntries }.map { it.item }
+        assertTrue(ToolbarItem.PEN in shown)
+        assertTrue(ToolbarItem.ERASER in shown)
+        assertTrue(ToolbarItem.COLORS in shown)
+        assertTrue(ToolbarItem.PAGE_NAV !in items)
     }
 
     @Test fun theCanvasDefaultRoundTripsThroughRaw() {

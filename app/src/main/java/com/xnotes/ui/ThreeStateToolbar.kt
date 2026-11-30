@@ -55,6 +55,7 @@ import kotlin.math.roundToInt
 internal class ToolbarDrag {
     var onDrag: (Offset) -> Unit = {}
     var onDragEnd: () -> Unit = {}
+
 }
 
 internal val LocalToolbarDrag = androidx.compose.runtime.compositionLocalOf<ToolbarDrag?> { null }
@@ -79,6 +80,9 @@ fun ThreeStateToolbarHost(
     editor: Editor,
     modifier: Modifier = Modifier,
     bar: @Composable (com.xnotes.core.tools.ToolbarLayout) -> Unit,
+    expandedLayout: com.xnotes.core.tools.ToolbarLayout = editor.toolbarLayout,
+    compactLayout: com.xnotes.core.tools.ToolbarLayout = editor.compactToolbarLayout,
+    armedTool: Tool = editor.tool,
 ) {
     val look = editor.toolbarLook
     val density = LocalDensity.current
@@ -104,10 +108,12 @@ fun ThreeStateToolbarHost(
     val targetY = (inset + anchorY * freeY).roundToInt()
 
     fun move(delta: Offset) {
-        if (freeX <= 0f || freeY <= 0f) return
+        // A bar wider or taller than the pane has no free space on that axis. It can still be
+        // dragged along the other one, and once the orientation changes it fits again.
+        if (freeX <= 0f && freeY <= 0f) return
         dragging = true
-        anchorX = (anchorX + delta.x / freeX).coerceIn(0f, 1f)
-        anchorY = (anchorY + delta.y / freeY).coerceIn(0f, 1f)
+        if (freeX > 0f) anchorX = (anchorX + delta.x / freeX).coerceIn(0f, 1f)
+        if (freeY > 0f) anchorY = (anchorY + delta.y / freeY).coerceIn(0f, 1f)
     }
 
     fun settle() {
@@ -145,6 +151,7 @@ fun ThreeStateToolbarHost(
             when (state) {
                 ToolbarState.COLLAPSED -> CollapsedToolbarIcon(
                     editor = editor,
+                    armedTool = armedTool,
                     drag = drag,
                     onExpand = { setState(ToolbarState.COMPACT) },
                 )
@@ -153,12 +160,12 @@ fun ThreeStateToolbarHost(
                     LocalToolbarScale provides look.shortScale,
                     LocalToolbarExpand provides { setState(ToolbarState.EXPANDED) },
                     LocalToolbarCollapse provides { setState(ToolbarState.COLLAPSED) },
-                ) { bar(editor.compactToolbarLayout) }
+                ) { bar(compactLayout) }
                 ToolbarState.EXPANDED -> CompositionLocalProvider(
                     LocalToolbarDrag provides drag,
                     LocalToolbarScale provides look.fullScale,
                     LocalToolbarCollapse provides { setState(ToolbarState.COMPACT) },
-                ) { bar(editor.toolbarLayout) }
+                ) { bar(expandedLayout) }
             }
         }
     }
@@ -166,10 +173,10 @@ fun ThreeStateToolbarHost(
 
 /** The one floating button: the armed tool's own icon, dragged anywhere, tapped to open the row. */
 @Composable
-private fun CollapsedToolbarIcon(editor: Editor, drag: ToolbarDrag, onExpand: () -> Unit) {
+private fun CollapsedToolbarIcon(editor: Editor, armedTool: Tool, drag: ToolbarDrag, onExpand: () -> Unit) {
     val bar = barMetrics(editor.toolbarLook.size, editor.toolbarLook.shortScale)
     val palette = LocalPalette.current
-    val icon = toolbarToolIcons()[editor.tool] ?: XnotesIcons.pan
+    val icon = toolbarToolIcons()[armedTool] ?: XnotesIcons.pan
     Box(
         Modifier
             .size(bar.button + 8.dp)
@@ -233,3 +240,6 @@ private val TOOLBAR_EDGE_GAP = 4.dp
 
 /** How long one shape takes to fold into the next. */
 private const val STATE_MS = 180
+
+
+/** How long a floating bar must rest near an edge before it turns to face that edge. */

@@ -48,6 +48,8 @@ private val CANVAS_TOOL_OF: Map<ToolbarItem, Tool> = mapOf(
 @Composable
 fun InfiniteToolbar(
     editor: InfiniteEditor,
+    host: Editor,
+    layout: com.xnotes.core.tools.ToolbarLayout = host.canvasToolbarLayout,
     onOpenBackstage: () -> Unit,
     onInsertImage: () -> Unit = {},
     onClosePane: (() -> Unit)? = null,
@@ -83,9 +85,27 @@ fun InfiniteToolbar(
     // opens it, so the five colours are both the ink and the way to change it.
     var switcherIndex by remember { mutableStateOf<Int?>(null) }
 
+    // The three-state host supplies these; a docked bar leaves them null and looks unchanged.
+    val onExpand = LocalToolbarExpand.current
+    val onCollapse = LocalToolbarCollapse.current
+    val trailing: (@Composable () -> Unit)? =
+        if (onExpand == null && onCollapse == null && onClosePane == null) null else {
+            {
+                onExpand?.let {
+                    ToolbarIcon(XnotesIcons.more, stringResource(R.string.toolbar_expand)) { it() }
+                    if (onCollapse != null || onClosePane != null) Separator()
+                }
+                onCollapse?.let {
+                    ToolbarIcon(XnotesIcons.chevronDown, stringResource(R.string.toolbar_compact)) { it() }
+                    if (onClosePane != null) Separator()
+                }
+                onClosePane?.let { ClosePaneButton(it) }
+            }
+        }
+
     // Pinned outside the scrolling strip so closing a split pane is always one tap away.
-    ToolbarFrame(armed = editor.tool, trailing = onClosePane?.let { { ClosePaneButton(it) } }) {
-        val sections = editor.toolbarLayout.visibleSections
+    ToolbarFrame(armed = editor.tool, trailing = trailing) {
+        val sections = layout.visibleSections
         sections.forEachIndexed { index, section ->
             if (index > 0) Separator()
             for (entry in section.visibleEntries) {
@@ -134,6 +154,29 @@ fun InfiniteToolbar(
                         stringResource(R.string.tool_wand),
                         active = editor.wandEnabled,
                     ) { editor.toggleWand() }
+
+                    ToolbarItem.RULER -> ToolbarIcon(
+                        XnotesIcons.ruler,
+                        stringResource(R.string.tool_ruler),
+                        active = editor.rulerVisible,
+                    ) { editor.toggleRuler() }
+
+                    ToolbarItem.CALCULATOR -> ToolbarIcon(
+                        XnotesIcons.calculator,
+                        stringResource(R.string.calculator),
+                        active = host.calculatorOpen,
+                    ) { host.toggleCalculator() }
+
+                    ToolbarItem.INPUT_CUSTOM -> ToolbarIcon(
+                        XnotesIcons.inputCustom,
+                        stringResource(R.string.input_customization),
+                        active = host.inputCustomization.open,
+                    ) { host.inputCustomization.toggleOpen() }
+
+                    ToolbarItem.FULLSCREEN -> ToolbarIcon(
+                        XnotesIcons.fullscreen,
+                        stringResource(R.string.toolbar_fullscreen),
+                    ) { host.toggleFullscreen() }
 
                     ToolbarItem.IMAGE -> InsertButton(
                         owner = editor,

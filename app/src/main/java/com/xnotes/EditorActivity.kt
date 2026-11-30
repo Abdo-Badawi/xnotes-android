@@ -1862,9 +1862,11 @@ private fun EditorPane(
             }
             if (editor.canvasOpen) {
                 val canvas = editor.infinite
-                val bar: @Composable () -> Unit = {
+                val canvasBar: @Composable (com.xnotes.core.tools.ToolbarLayout) -> Unit = { layout ->
                     com.xnotes.ui.InfiniteToolbar(
                         canvas,
+                        host = editor,
+                        layout = layout,
                         onOpenBackstage = actions.onOpenBackstage,
                         onInsertImage = { actions.onInsertCanvasImage(editor, null) },
                         onClosePane = onClose,
@@ -1873,13 +1875,36 @@ private fun EditorPane(
                         onTakePhoto = { actions.onTakePhoto(editor) },
                     )
                 }
-                ToolbarAround(bar, onCover = canvas::setToolbarCover) { floatingBar ->
+                // The canvas bar has the same three floating shapes as the paged one.
+                val threeState = editor.toolbarLook.floating
+                val bar: @Composable () -> Unit = if (threeState) {
+                    {
+                        com.xnotes.ui.ThreeStateToolbarHost(
+                            editor,
+                            bar = canvasBar,
+                            expandedLayout = editor.canvasToolbarLayout,
+                            compactLayout = editor.canvasCompactToolbarLayout,
+                            armedTool = canvas.tool,
+                        )
+                    }
+                } else {
+                    { canvasBar(editor.canvasToolbarLayout) }
+                }
+                ToolbarAround(
+                    bar,
+                    onCover = { left, top, right, bottom ->
+                        if (threeState) canvas.setToolbarCover(0.0, 0.0, 0.0, 0.0)
+                        else canvas.setToolbarCover(left, top, right, bottom)
+                    },
+                    keepClear = !threeState,
+                ) { floatingBar ->
                     Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                         AndroidView(
                             factory = { detached(canvas.surfaces) },
                             modifier = Modifier.fillMaxSize(),
                             update = { canvas.view.publish() },
                         )
+                        com.xnotes.ui.CanvasRulerOverlay(canvas)
                         canvas.editingField?.let { field ->
                             com.xnotes.ui.TextEditorOverlay(canvas, field)
                         }
