@@ -73,6 +73,8 @@ data class InputCustomization(
     val erase: TouchSignature? = null,
     val altWrite: TouchSignature? = null,
     val altColor: Rgba = InkPalette.DEFAULT,
+    /** Whether [altColor] is applied at all; when off, ALT_WRITE simply writes in the active ink. */
+    val altColorEnabled: Boolean = false,
 ) {
     fun signatureFor(function: InputFunction): TouchSignature? = when (function) {
         InputFunction.WRITE -> write
@@ -80,6 +82,10 @@ data class InputCustomization(
         InputFunction.ERASE -> erase
         InputFunction.ALT_WRITE -> altWrite
     }
+
+    /** The colour this touch should draw with, or null to leave the active ink colour alone. */
+    fun altColorFor(function: InputFunction?, finger: Boolean): Rgba? =
+        if (finger && function == InputFunction.ALT_WRITE && altColorEnabled) altColor else null
 
     fun withSignature(function: InputFunction, signature: TouchSignature?): InputCustomization = when (function) {
         InputFunction.WRITE -> copy(write = signature)
@@ -128,6 +134,7 @@ data class InputCustomization(
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
         .put("alt_color", Rgba.toHex(altColor))
+        .put("alt_color_enabled", altColorEnabled)
         .put("write", write?.toJson() ?: JSONObject.NULL)
         .put("pan", pan?.toJson() ?: JSONObject.NULL)
         .put("erase", erase?.toJson() ?: JSONObject.NULL)
@@ -157,13 +164,21 @@ data class InputCustomization(
 
         fun fromJson(o: JSONObject?): InputCustomization {
             if (o == null) return InputCustomization()
+            val altWrite = TouchSignature.fromJson(o.optJSONObject("alt_write"))
             return InputCustomization(
                 enabled = o.optBoolean("enabled", false),
                 write = TouchSignature.fromJson(o.optJSONObject("write")),
                 pan = TouchSignature.fromJson(o.optJSONObject("pan")),
                 erase = TouchSignature.fromJson(o.optJSONObject("erase")),
-                altWrite = TouchSignature.fromJson(o.optJSONObject("alt_write")),
+                altWrite = altWrite,
                 altColor = Rgba.fromHex(o.optString("alt_color")) ?: InkPalette.DEFAULT,
+                // A config written before the enable switch had an alt colour iff it recorded the
+                // alternate write; keep that behaviour rather than silently dropping its colour.
+                altColorEnabled = if (o.has("alt_color_enabled")) {
+                    o.optBoolean("alt_color_enabled", false)
+                } else {
+                    altWrite != null
+                },
             )
         }
     }

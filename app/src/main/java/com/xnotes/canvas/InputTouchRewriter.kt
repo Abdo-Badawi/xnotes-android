@@ -84,7 +84,7 @@ class InputTouchRewriter {
             val index = if (masked == MotionEvent.ACTION_DOWN) 0 else event.actionIndex
             val function = latch.functionFor(event.getPointerId(index))
             val finger = event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER
-            onAltColor(if (finger && function == InputFunction.ALT_WRITE) customization.altColor else null)
+            onAltColor(customization.altColorFor(function, finger))
             // The pointer that just landed decides the gesture: a recorded Pan should pan even if
             // finger-draw would otherwise ink, and a multi-finger Pan keeps panning from the
             // centroid rather than pinching.

@@ -129,6 +129,9 @@ fun Toolbar(
     layout: ToolbarLayout = editor.toolbarLayout,
 ) {
     val toolIcons = toolbarToolIcons()
+    // Subscribe to preference writes made by the Input Customization panel.
+    @Suppress("UNUSED_VARIABLE")
+    val prefsVersion = editor.prefsVersion
     var configForTool by remember { mutableStateOf<Tool?>(null) }
     var switcherIndex by remember { mutableStateOf<Int?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -181,6 +184,10 @@ fun Toolbar(
                 )
             }
         }
+        if (editor.preferences.inputCustomization.altColorEnabled) {
+            Separator()
+            AltSecondColorButton(editor)
+        }
     }
 
     if (renaming) {
@@ -193,6 +200,41 @@ fun Toolbar(
             },
             onDismiss = { renaming = false },
         )
+    }
+}
+
+/**
+ * The optional second ink colour for Input Customization's ALT_WRITE function. It is its own
+ * toolbar section, shown only while the user has enabled the second colour, so changing it is one
+ * tap from the canvas instead of a trip through the settings panel.
+ */
+@Composable
+private fun AltSecondColorButton(editor: Editor) {
+    var open by remember { mutableStateOf(false) }
+    val color = editor.preferences.inputCustomization.altColor
+    val palette = LocalPalette.current
+    Box {
+        Tooltip(stringResource(R.string.input_customization_alt_color)) {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(color.toComposeColor())
+                    .border(2.dp, palette.textDim.toComposeColor(), CircleShape)
+                    .clickable { open = true },
+            )
+        }
+        if (open) {
+            ColorPickerPopup(
+                initial = color,
+                recents = emptyList(),
+                onDismiss = { open = false },
+                onPick = { picked ->
+                    editor.inputCustomization.setAltColor(picked)
+                    open = false
+                },
+            )
+        }
     }
 }
 

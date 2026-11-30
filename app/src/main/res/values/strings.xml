@@ -417,6 +417,9 @@
     <string name="input_customization_test_result">Recognized: %1$s</string>
     <string name="input_customization_test_no_match">No recorded touch matched</string>
     <string name="input_customization_colour">Colour</string>
+    <string name="input_customization_alt_color">Second colour</string>
+    <string name="input_customization_alt_color_enable">Enable</string>
+    <string name="input_customization_alt_color_disable">Disable</string>
     <string name="pref_two_finger_tap">Two-finger tap</string>
     <string name="pref_three_finger_tap">Three-finger tap</string>
     <string name="pref_stylus_double_tap">Stylus double-tap</string>

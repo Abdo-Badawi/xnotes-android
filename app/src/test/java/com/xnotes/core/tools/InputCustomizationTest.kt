@@ -1,5 +1,6 @@
 package com.xnotes.core.tools
 
+import com.xnotes.core.model.Rgba
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -193,6 +194,38 @@ class InputCustomizationTest {
         assertFalse(custom.hasSignatureFor(3))
         assertTrue(custom.hasMultiPointerSignature)
         assertFalse(InputCustomization(write = signature(10f, 20f, 1)).hasMultiPointerSignature)
+    }
+
+    @Test
+    fun theSecondColourIsOffByDefaultAndRoundTripsWhenEnabled() {
+        assertFalse(InputCustomization().altColorEnabled)
+        val custom = InputCustomization(
+            altColor = Rgba(1, 2, 3, 255),
+            altColorEnabled = true,
+        )
+        assertEquals(custom, InputCustomization.fromJson(custom.toJson()))
+    }
+
+    @Test
+    fun aLegacyAltWriteKeepsItsColourEnabled() {
+        val legacy = InputCustomization(
+            enabled = true,
+            altWrite = signature(10f, 20f),
+            altColor = Rgba(4, 5, 6, 255),
+        ).toJson().apply { remove("alt_color_enabled") }
+        val loaded = InputCustomization.fromJson(legacy)
+        assertTrue(loaded.altColorEnabled)
+        assertEquals(Rgba(4, 5, 6, 255), loaded.altColor)
+    }
+
+    @Test
+    fun theSecondColourOnlyAppliesToAnEnabledFingerAltWrite() {
+        val off = InputCustomization(altColor = Rgba(1, 2, 3, 255), altColorEnabled = false)
+        assertNull(off.altColorFor(InputFunction.ALT_WRITE, finger = true))
+        val on = off.copy(altColorEnabled = true)
+        assertEquals(off.altColor, on.altColorFor(InputFunction.ALT_WRITE, finger = true))
+        assertNull(on.altColorFor(InputFunction.WRITE, finger = true))
+        assertNull(on.altColorFor(InputFunction.ALT_WRITE, finger = false))
     }
 
     @Test
