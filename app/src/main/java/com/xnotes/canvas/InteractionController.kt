@@ -102,7 +102,7 @@ import com.xnotes.core.model.sourcePoint
 /** The pointer state machine modes (spec 06 §1). */
 enum class PointerMode {
     IDLE, DRAW, ERASE, BAND, LASSO_DRAW, SHOT, SHAPE, MOVE, RESIZE, TRANSFORM, PAN, PINCH, FLOW_TEXT,
-    TEXT_DRAG, RULER_MOVE, RULER_TRANSFORM, RULER_ROTATE, PDF_TEXT, VERTEX, POLYGON, CONNECT, JOINT, SLIDE, TAPE, ROOM,
+    TEXT_DRAG, RULER_MOVE, RULER_TRANSFORM, RULER_ROTATE, GUIDE_MOVE, GUIDE_RESIZE, GUIDE_ROTATE, PDF_TEXT, VERTEX, POLYGON, CONNECT, JOINT, SLIDE, TAPE, ROOM,
     ROOM_BUTTON,
 }
 
@@ -365,6 +365,15 @@ class InteractionController(
 
     // RULER (transient screen-space straightedge; no model/undo state)
     val ruler = Ruler()
+
+    /** The finite geometry guides offered beside the ruler by the Geometry Tools menu. */
+    val compass = GeometryGuide(GeometryToolKind.COMPASS)
+    val protractor = GeometryGuide(GeometryToolKind.PROTRACTOR)
+    val setSquare = GeometryGuide(GeometryToolKind.SET_SQUARE)
+    private val geometryGuides = listOf(compass, protractor, setSquare)
+    private var activeGuide: GeometryGuide? = null
+    private var guideGrabOffset = Pt.ZERO
+
     private var rulerGrabOffset = Pt.ZERO            // ruler.center − grab point, for 1-finger move
     private var rulerXformStartCentroid = Pt.ZERO    // two-finger transform anchors
     private var rulerXformStartFingerAngle = 0.0
@@ -645,6 +654,31 @@ class InteractionController(
         requestRender()
     }
 
+    private fun guideFor(kind: GeometryToolKind): GeometryGuide? = when (kind) {
+        GeometryToolKind.RULER -> null
+        GeometryToolKind.COMPASS -> compass
+        GeometryToolKind.PROTRACTOR -> protractor
+        GeometryToolKind.SET_SQUARE -> setSquare
+    }
+
+    fun geometryVisible(kind: GeometryToolKind): Boolean =
+        if (kind == GeometryToolKind.RULER) ruler.visible else guideFor(kind)?.visible == true
+
+    /** Toggle one geometry guide; a first show places it in the middle of the view. */
+    fun toggleGeometryTool(kind: GeometryToolKind) {
+        if (kind == GeometryToolKind.RULER) {
+            toggleRuler()
+            return
+        }
+        val g = guideFor(kind) ?: return
+        g.visible = !g.visible
+        if (g.visible && !g.initialized) {
+            g.placeDefault(state.viewportW.toDouble(), state.viewportH.toDouble(), state.devicePxPerDp)
+        }
+        if (!g.visible && activeGuide === g) activeGuide = null
+        requestRender()
+    }
+
     fun wandEnabled(): Boolean = wandMode
 
     /** Peel back every tape in the note, or cover them all again, repainting only where they lie. */
@@ -916,6 +950,10 @@ class InteractionController(
             }
         }
 
+        // The finite geometry guides take a press only on their handles, so ink can be written
+        // over their body without the guide stealing the stroke.
+        if (handleGeometryGuideDown(Pt(vx, vy), state.devicePxPerDp)) return
+
         // Taken before a draft is finished below, since that selects its polygon.
         val selected = hasSelection
 
@@ -1147,6 +1185,9 @@ class InteractionController(
             PointerMode.RULER_MOVE -> { ruler.center = Pt(vx, vy) + rulerGrabOffset; requestRender() }
             PointerMode.RULER_TRANSFORM -> updateRulerTransform(e)
             PointerMode.RULER_ROTATE -> updateRulerRotate(e)
+            PointerMode.GUIDE_MOVE -> updateGuideMove(Pt(vx, vy))
+            PointerMode.GUIDE_RESIZE -> updateGuideResize(Pt(vx, vy))
+            PointerMode.GUIDE_ROTATE -> updateGuideRotate(Pt(vx, vy))
             PointerMode.ERASE -> eraseAt(vx, vy)
             PointerMode.BAND -> extendBand(content)
             PointerMode.LASSO_DRAW -> extendLasso(content)
@@ -1419,6 +1460,11 @@ private fun handlePointerUp(e: MotionEvent) {
             PointerMode.RULER_MOVE -> { mode = PointerMode.IDLE; requestRender() }
             PointerMode.RULER_TRANSFORM -> { mode = PointerMode.IDLE; requestRender() }
             PointerMode.RULER_ROTATE -> { mode = PointerMode.IDLE; requestRender() }
+            PointerMode.GUIDE_MOVE, PointerMode.GUIDE_RESIZE, PointerMode.GUIDE_ROTATE -> {
+                activeGuide = null
+                mode = PointerMode.IDLE
+                requestRender()
+            }
             else -> Unit
         }
     }
@@ -4672,6 +4718,7 @@ private fun handlePointerUp(e: MotionEvent) {
         provisionalStroke = false
         nextStrokeProvisional = false
         strokePinchable = false
+        activeGuide = null
     }
 
     private fun stepOverscrollSettle(frameTimeNanos: Long) {
@@ -4977,7 +5024,8 @@ private fun handlePointerUp(e: MotionEvent) {
             r.strokeEllipse(it, radius, radius, Pen(state.palette.textDim, 1.3, cosmetic = true))
         }
 
-        // Ruler (viewport space; floats above all content and the live stroke).
+        // Geometry guides and the ruler (viewport space; float above all content and the live stroke).
+        for (g in geometryGuides) if (g.visible) drawGeometryGuide(r, g)
         if (ruler.visible) drawRuler(r)
     }
 
@@ -5005,6 +5053,54 @@ private fun handlePointerUp(e: MotionEvent) {
             state.applyPageTransform(r, state.document.pages[pi])
             paint()
         }
+    }
+
+    // --- geometry guides ---
+
+    /** A press on a guide handle arms a move/resize/rotate; a press elsewhere falls through. */
+    private fun handleGeometryGuideDown(v: Pt, density: Double): Boolean {
+        for (g in geometryGuides) {
+            if (!g.visible) continue
+            if (g.hitRotate(v, density)) {
+                activeGuide = g
+                mode = PointerMode.GUIDE_ROTATE
+                cancelLongPress()
+                requestRender()
+                return true
+            }
+            if (g.hitRadius(v, density)) {
+                activeGuide = g
+                mode = PointerMode.GUIDE_RESIZE
+                cancelLongPress()
+                requestRender()
+                return true
+            }
+            if (g.hitCenter(v, density)) {
+                activeGuide = g
+                guideGrabOffset = g.center - v
+                mode = PointerMode.GUIDE_MOVE
+                cancelLongPress()
+                requestRender()
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun updateGuideMove(v: Pt) {
+        activeGuide?.center = v + guideGrabOffset
+        requestRender()
+    }
+
+    private fun updateGuideResize(v: Pt) {
+        val g = activeGuide ?: return
+        g.resizeTo(v, g.minSizePx(state.devicePxPerDp), g.maxSizePx(state.devicePxPerDp))
+        requestRender()
+    }
+
+    private fun updateGuideRotate(v: Pt) {
+        activeGuide?.rotateTo(v)
+        requestRender()
     }
 
     // --- ruler ---
@@ -5083,6 +5179,111 @@ private fun handlePointerUp(e: MotionEvent) {
         if (snapRunStartEdge == null) snapRunStartEdge = edge
         snapCurrentEdge = edge
         return edge
+    }
+
+    /** Draw one finite geometry guide: its body, graduations and the three touch handles. */
+    private fun drawGeometryGuide(r: Renderer, g: GeometryGuide) {
+        val pal = state.palette
+        val density = state.devicePxPerDp
+        val edge = Pen(pal.textDim, 1.4, cosmetic = true)
+        val accent = Pen(pal.accent, 1.2, cosmetic = true)
+        val body = pal.panel.scaleAlpha(if (pal.isDark) 0.30 else 0.24)
+        when (g.kind) {
+            GeometryToolKind.COMPASS -> {
+                r.fillCircle(g.center, g.sizePx, body)
+                r.strokeEllipse(g.center, g.sizePx, g.sizePx, edge)
+                r.strokePolyline(listOf(g.center, g.radiusHandle()), accent)
+                r.strokePolyline(listOf(g.center - Pt(8.0, 0.0) * density, g.center + Pt(8.0, 0.0) * density), edge)
+                r.strokePolyline(listOf(g.center - Pt(0.0, 8.0) * density, g.center + Pt(0.0, 8.0) * density), edge)
+            }
+            GeometryToolKind.PROTRACTOR -> {
+                val arc = g.protractorArc(56)
+                r.fillPolygon(arc + g.center, body)
+                r.strokePolyline(arc, edge)
+                val d = g.direction()
+                r.strokePolyline(listOf(g.center - d * g.sizePx, g.center + d * g.sizePx), edge)
+                drawProtractorTicks(r, g, density, pal)
+            }
+            GeometryToolKind.SET_SQUARE -> {
+                val corners = g.setSquareCorners()
+                r.fillPolygon(corners, body)
+                r.strokePolygon(corners, edge)
+                drawSetSquareTicks(r, g, density, pal)
+            }
+            GeometryToolKind.RULER -> Unit
+        }
+        drawGuideHandle(r, g.center, density, pal, centre = true)
+        drawGuideHandle(r, g.radiusHandle(), density, pal, centre = false)
+        if (g.hasRotateHandle()) drawGuideHandle(r, g.rotateHandle(), density, pal, centre = false, rotate = true)
+    }
+
+    private fun drawGuideHandle(r: Renderer, at: Pt, density: Double, pal: Palette, centre: Boolean, rotate: Boolean = false) {
+        val radius = 9.0 * density
+        r.fillCircle(at, radius, pal.menuBg.scaleAlpha(0.95))
+        r.strokeEllipse(at, radius, radius, Pen(pal.text, 1.3, cosmetic = true))
+        val ink = Pen(pal.textDim, 1.3, cosmetic = true)
+        when {
+            centre -> {
+                val s = radius * 0.55
+                r.strokePolyline(listOf(at - Pt(s, 0.0), at + Pt(s, 0.0)), ink)
+                r.strokePolyline(listOf(at - Pt(0.0, s), at + Pt(0.0, s)), ink)
+            }
+            rotate -> {
+                val s = radius * 0.55
+                r.strokePolyline(arcPolyline(at, s, 20.0, 300.0, 8), ink)
+                r.strokePolyline(listOf(at + Pt(s * 0.55, -s * 0.55), at + Pt(s, -s * 1.05), at + Pt(s * 1.05, -s * 0.40)), ink)
+            }
+            else -> r.fillCircle(at, radius * 0.36, pal.textDim)
+        }
+    }
+
+    /** Degree graduations round the protractor's arc: 0 at the left end, 180 at the right. */
+    private fun drawProtractorTicks(r: Renderer, g: GeometryGuide, density: Double, pal: Palette) {
+        val font = FontSpec(6.5 * density)
+        for (deg in 0..180 step 5) {
+            val a = g.angleRad + Math.PI + Math.PI * deg / 180.0
+            val dir = Pt(cos(a), sin(a))
+            val major = deg % 10 == 0
+            val len = if (major) 13.0 * density else 7.0 * density
+            val outer = g.center + dir * g.sizePx
+            r.strokePolyline(listOf(outer, outer - dir * len), Pen(pal.text, 1.0, cosmetic = true))
+            if (deg % 30 == 0) {
+                val at = g.center + dir * (g.sizePx - 24.0 * density)
+                drawGuideLabel(r, deg.toString(), at, font, pal.textDim)
+            }
+        }
+    }
+
+    /** Centimetre graduations down the set square's two legs. */
+    private fun drawSetSquareTicks(r: Renderer, g: GeometryGuide, density: Double, pal: Palette) {
+        val cm = RulerMath.contentPxPerCm(document.dpi) * state.zoom
+        if (cm <= 0.0) return
+        val pen = Pen(pal.text, 1.0, cosmetic = true)
+        val corners = g.setSquareCorners()
+        val legs = listOf(corners[1] - g.center, corners[2] - g.center)
+        // When zoomed far out a centimetre is only a few pixels: mark every nth one so the
+        // guide stays cheap to draw and its graduations stay readable.
+        val step = if (cm < 6.0 * density) Math.ceil(6.0 * density / cm).toInt() else 1
+        for (leg in legs) {
+            if (leg.length() < 1e-6) continue
+            val u = leg.normalized()
+            val n = u.perp()
+            var k = step
+            while (k * cm <= leg.length()) {
+                val p = g.center + u * (k * cm)
+                val major = k % (5 * step) == 0
+                val len = if (major) 10.0 * density else 5.0 * density
+                r.strokePolyline(listOf(p, p + n * len), pen)
+                if (major) drawGuideLabel(r, "${k} cm", p + n * (len + 8.0 * density), FontSpec(6.0 * density), pal.textDim)
+                k += step
+            }
+        }
+    }
+
+    private fun drawGuideLabel(r: Renderer, text: String, at: Pt, font: FontSpec, color: Rgba) {
+        val w = text.length * font.pointSize * 1.2 + 2.0
+        val h = font.pointSize * 2.0
+        r.drawText(text, Rect(at.x - w / 2.0, at.y - h / 2.0, w, h), font, color)
     }
 
     /** Paint the ruler in viewport space: an infinite frosted band, dual-edge graduations and readouts. */

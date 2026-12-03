@@ -942,16 +942,6 @@ private fun EditorScreen(
         }
     }
 
-    // A user Helix code theme (.toml), parsed + stored by the editor.
-    val importCodeThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }
-                .getOrNull()
-                ?.let { editor.importCodeTheme(it, displayNameOf(resolver, uri)) }
-                ?: run { editor.message = context.getString(R.string.err_read_file) }
-        }
-    }
-
     // A user page template (.xtemplate, plain or packaged), checked and stored in the template library.
     val importTemplateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) editor.importTemplate(uri)
@@ -1351,7 +1341,6 @@ private fun EditorScreen(
                 view = backstageView,
                 onSelectView = { backstageView = it },
                 onExitApp = { (context as? android.app.Activity)?.finish() },
-                onImportCodeTheme = { importCodeThemeLauncher.launch(arrayOf("*/*")) },
                 onImportFont = { importFontLauncher.launch(arrayOf("*/*")) },
                 onBackup = { export ->
                     if (export) exportSettingsLauncher.launch("Pixora-settings-${java.time.LocalDate.now()}.zip")

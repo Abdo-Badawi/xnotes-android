@@ -95,10 +95,18 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     /** The magnetic straightedge, shared with the interaction layer that owns its gestures. */
     val ruler = com.xnotes.canvas.Ruler()
 
+    /** The finite geometry guides offered beside the ruler by the Geometry Tools menu. */
+    val compass = com.xnotes.canvas.GeometryGuide(com.xnotes.canvas.GeometryToolKind.COMPASS)
+    val protractor = com.xnotes.canvas.GeometryGuide(com.xnotes.canvas.GeometryToolKind.PROTRACTOR)
+    val setSquare = com.xnotes.canvas.GeometryGuide(com.xnotes.canvas.GeometryToolKind.SET_SQUARE)
+
     /** Mirrored from [ruler] for the toolbar and overlay; bumped on every ruler change. */
     var rulerVisible by mutableStateOf(false)
         private set
     var rulerTick by mutableStateOf(0)
+        private set
+    /** Bumped when any geometry guide changes, so the overlay and menu repaint. */
+    var geometryTick by mutableStateOf(0)
         private set
 
     val view = InfiniteCanvasView(appContext)
@@ -153,7 +161,10 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         onPeelTape = { peelTape(it) },
         onUserMovedView = { AudioPlayback.userMoved(this) },
         ruler = ruler,
-        onRulerChanged = { rulerTick++ },
+        compass = compass,
+        protractor = protractor,
+        setSquare = setSquare,
+        onRulerChanged = { rulerTick++; geometryTick++ },
     )
 
     private val devicePxPerDp = appContext.resources.displayMetrics.density.toDouble()
@@ -2161,6 +2172,32 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         interaction.resetRulerSnap()
         rulerVisible = ruler.visible
         rulerTick++
+        geometryTick++
+        view.publish()
+    }
+
+    fun geometryVisible(kind: com.xnotes.canvas.GeometryToolKind): Boolean =
+        if (kind == com.xnotes.canvas.GeometryToolKind.RULER) ruler.visible else guideFor(kind)?.visible == true
+
+    private fun guideFor(kind: com.xnotes.canvas.GeometryToolKind): com.xnotes.canvas.GeometryGuide? = when (kind) {
+        com.xnotes.canvas.GeometryToolKind.RULER -> null
+        com.xnotes.canvas.GeometryToolKind.COMPASS -> compass
+        com.xnotes.canvas.GeometryToolKind.PROTRACTOR -> protractor
+        com.xnotes.canvas.GeometryToolKind.SET_SQUARE -> setSquare
+    }
+
+    /** Toggle one geometry guide; a first show places it in the middle of the view. */
+    fun toggleGeometryTool(kind: com.xnotes.canvas.GeometryToolKind) {
+        if (kind == com.xnotes.canvas.GeometryToolKind.RULER) {
+            toggleRuler()
+            return
+        }
+        val g = guideFor(kind) ?: return
+        g.visible = !g.visible
+        if (g.visible && !g.initialized) {
+            g.placeDefault(viewport.widthPx.toDouble(), viewport.heightPx.toDouble(), devicePxPerDp)
+        }
+        geometryTick++
         view.publish()
     }
 

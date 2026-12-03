@@ -24,6 +24,8 @@ import com.xnotes.core.tools.Tool
 import com.xnotes.platform.CancelToken
 import com.xnotes.platform.PdfPriority
 import com.xnotes.ui.theme.Palette
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -56,6 +58,20 @@ class CacheEntry(
 ) {
     /** A background layer's last markup edit held (see [CanvasState.rebakeBackground]). Main thread only. */
     var seq: Int = 0
+
+    /**
+     * Model items this cache currently holds pixels for. Used only to prove that a retained
+     * committed item has reached the cache, so an overlay can stop drawing it. Identity-based and
+     * reference-only: it never copies geometry or pixels.
+     */
+    internal val cachedItems: MutableSet<CanvasItem> =
+        Collections.newSetFromMap(IdentityHashMap<CanvasItem, Boolean>())
+
+    fun covers(item: CanvasItem): Boolean = cachedItems.contains(item)
+
+    internal fun cover(item: CanvasItem) { cachedItems.add(item) }
+
+    internal fun coverAll(items: Iterable<CanvasItem>) { for (item in items) cachedItems.add(item) }
 }
 
 /**
@@ -638,6 +654,115 @@ class CanvasState(
     /** Where [repairRegion] repainted a page while its build was in flight, to paint again on what the build brings. */
     private val repairedMeanwhile = HashMap<Page, Rect>()
 
+    /** A finished item whose cache cannot yet be proven to contain it. Drawn by the canvas overlay meanwhile. */
+    private class PendingCommit(val item: CanvasItem)
+    private val pendingCommits = HashMap<Page, MutableList<PendingCommit>>()
+
+    /** Retain [item] until its pixels are proven to be in a published page cache. */
+    private fun holdCommitted(page: Page, item: CanvasItem) {
+        val list = pendingCommits.getOrPut(page) { ArrayList() }
+        if (list.none { it.item === item }) list.add(PendingCommit(item))
+    }
+
+    /**
+     * Items still waiting for their cache pixels. An item already covered by the visible cache is
+     * not returned (unless a replacement build is in flight, in which case the record is kept until
+     * that build publishes but is not drawn twice). Absent items are forgotten.
+     */
+    fun pendingCommitted(page: Page): List<CanvasItem> {
+        val list = pendingCommits[page] ?: return emptyList()
+        val entry = caches[page]
+        val drawableSharp = sharpFrame?.takeIf(::sharpFrameIsDrawable)
+        val out = ArrayList<CanvasItem>(list.size)
+        val it = list.iterator()
+        while (it.hasNext()) {
+            val item = it.next().item
+            if (page.items.none { current -> current === item }) {
+                it.remove()
+                continue
+            }
+            if (entry?.visiblyCovers(page, item) == true) {
+                // The visible cache already has the pixels. Keep the record across an in-flight
+                // replacement, but do not draw the item twice.
+                if (page !in pendingInk) it.remove()
+                continue
+            }
+            if (drawableSharp?.covers(item) == true) {
+                continue // the current sharp layer is already showing this item
+            }
+            if (isLiftedItem(item)) continue // selection chrome is drawing the lifted copy
+            out.add(item)
+        }
+        if (list.isEmpty()) pendingCommits.remove(page)
+        return out
+    }
+
+    /** Pages with a retained committed item, for the canvas overlay to visit. */
+    fun pendingCommittedPages(): Set<Page> = pendingCommits.keys.toSet()
+
+    /** Explicit document-replacement cleanup. Same-document cache invalidation must not call this. */
+    fun clearPendingCommits() {
+        pendingCommits.clear()
+        repairedMeanwhile.clear()
+    }
+
+    /**
+     * Paint the retained items for [page] that belong to the under-text or over-text committed
+     * layer. The caller owns the page clip/transform; this is the shared layer-selection rule used
+     * by [CanvasView] and tests.
+     */
+    fun paintPendingCommitted(page: Page, r: Renderer, underText: Boolean) {
+        val pending = pendingCommitted(page)
+        if (pending.isEmpty()) return
+        for (item in page.items) {
+            if (pending.none { it === item }) continue
+            if (isUnderText(page, item) == underText) paintItem(item, r)
+        }
+    }
+
+    /** Whether [entry] is missing pixels for an item that has been retained for this page. */
+    private fun hasUncoveredPending(page: Page, entry: CacheEntry?): Boolean {
+        val list = pendingCommits[page] ?: return false
+        var uncovered = false
+        val it = list.iterator()
+        while (it.hasNext()) {
+            val item = it.next().item
+            if (page.items.none { current -> current === item }) {
+                it.remove()
+                continue
+            }
+            if (isLiftedItem(item)) continue // selection chrome is drawing it
+            if (entry?.covers(item) != true) uncovered = true
+        }
+        if (list.isEmpty()) pendingCommits.remove(page)
+        return uncovered
+    }
+
+    /** Drop retained items that [entry] now contains, and absent items that no longer exist. */
+    private fun releaseCoveredPending(page: Page, entry: CacheEntry) {
+        val list = pendingCommits[page] ?: return
+        list.removeAll { p ->
+            page.items.none { current -> current === p.item } || entry.visiblyCovers(page, p.item)
+        }
+        if (list.isEmpty()) pendingCommits.remove(page)
+    }
+
+    /** Retain the current items a region repair is about to make visible while the cache is missing. */
+    private fun holdItemsIntersecting(page: Page, rect: Rect) {
+        val entry = caches[page]
+        for (item in page.items) {
+            if (item.isHighlighterInk() || isLiftedItem(item)) continue
+            if (!item.paintBounds().intersects(rect)) continue
+            if (entry?.visiblyCovers(page, item) == true) continue
+            holdCommitted(page, item)
+        }
+    }
+
+    /** Record a repair to replay only if the pending build publishes its snapshot. */
+    private fun notePendingRepair(page: Page, rect: Rect) {
+        repairedMeanwhile[page] = repairedMeanwhile[page]?.union(rect) ?: rect
+    }
+
     /**
      * Pages whose cached ink is known to be out of date and is being rebuilt off-thread (see
      * [refreshAllInk]). The surface stays in [caches] and keeps being blitted meanwhile, so the page
@@ -685,6 +810,16 @@ class CanvasState(
 
         /** Guard against releasing the same frame twice. Main thread only. */
         var released = false
+
+        /** Committed items whose pixels this sharp layer holds, for overlay de-duplication. */
+        internal val cachedItems: MutableSet<CanvasItem> =
+            Collections.newSetFromMap(IdentityHashMap<CanvasItem, Boolean>())
+
+        fun covers(item: CanvasItem): Boolean = cachedItems.contains(item)
+
+        internal fun cover(item: CanvasItem) { cachedItems.add(item) }
+
+        internal fun coverAll(items: Iterable<CanvasItem>) { for (item in items) cachedItems.add(item) }
     }
 
     private var sharpFrame: SharpFrame? = null
@@ -1364,8 +1499,15 @@ class CanvasState(
 
     fun cacheFor(page: Page): CacheEntry {
         val res = clampedRes(page)
-        caches[page]?.let { if (it.usableFor(page, res)) return it }
-        return buildCache(page, res).also { caches[page] = it; staleInk.remove(page) }
+        val existing = caches[page]
+        if (existing != null && existing.usableFor(page, res) && !hasUncoveredPending(page, existing)) {
+            return existing
+        }
+        return buildCache(page, res).also {
+            caches[page] = it
+            staleInk.remove(page)
+            releaseCoveredPending(page, it)
+        }
     }
 
     /** Whether this entry still matches [page]'s footprint and the [target] resolution, and holds
@@ -1374,6 +1516,10 @@ class CanvasState(
     private fun CacheEntry.usableFor(page: Page, target: Double): Boolean =
         page !in staleInk && cover == footprint(page) &&
             (empty || zoomingInProgress || abs(res - target) < 1e-6)
+
+    /** Whether this entry is currently blitted for [page], and holds [item]'s pixels. */
+    private fun CacheEntry.visiblyCovers(page: Page, item: CanvasItem): Boolean =
+        !empty && cover == footprint(page) && covers(item)
 
     /**
      * Like [cacheFor] but never rasterizes on the calling (UI) thread: returns the ready
@@ -1388,11 +1534,15 @@ class CanvasState(
     fun cacheForOrSchedule(page: Page, prefetch: Boolean = false): CacheEntry? {
         val res = clampedRes(page)
         val existing = caches[page]
-        if (existing != null && existing.usableFor(page, res)) return existing
+        if (existing != null && existing.usableFor(page, res) && !hasUncoveredPending(page, existing)) {
+            return existing
+        }
         scheduleInk(page, res, prefetch)
         // Sync scheduler filled it; async leaves the stale entry (or null). A stale *resolution* is
         // still blitted (scaled) so a pinch never flashes, but a stale *footprint* is not: stretching
         // a whole page while a margin slider is dragged reads far worse than bare paper does.
+        // A retained committed item whose cache is being rebuilt is drawn by the overlay, so returning
+        // the old entry here is safe; it keeps the rest of the page visible in the meantime.
         return caches[page]?.takeIf { it.cover == footprint(page) }
     }
 
@@ -1438,11 +1588,22 @@ class CanvasState(
                     if (mine) pendingInk.remove(page)
                     val meanwhile = if (mine) repairedMeanwhile.remove(page) else null
                     if (entry != null && mine && gen == cacheGen && inBand(page)) {
-                        caches[page] = entry
-                        staleInk.remove(page)
-                        // The build painted from what it read then; a repair since, as a playhead crossing ink, would be lost.
-                        // An empty build owns no pixels, so there is nothing to replay and the shared sentinel must not be touched.
-                        if (!entry.empty) meanwhile?.let { repaintCached(entry, page, it) }
+                        // An empty build cannot carry a retained stroke. Keep the old cache (if
+                        // any) and let the next frame schedule a full build from the model rather
+                        // than publishing a sentinel that would hide the stroke.
+                        if (entry.empty && hasUncoveredPending(page, null)) {
+                            caches[page]?.let { releaseCoveredPending(page, it) }
+                        } else {
+                            caches[page] = entry
+                            staleInk.remove(page)
+                            // The build painted from what it read then; a repair since, as a
+                            // playhead crossing ink, would be lost. An empty build owns no pixels,
+                            // so there is nothing to replay and the shared sentinel must not be touched.
+                            if (!entry.empty) meanwhile?.let {
+                                repaintCached(entry, page, it)
+                            }
+                            releaseCoveredPending(page, entry)
+                        }
                     }
                     // Repaint either way. A build the page outgrew mid-flight (a margin drag bumps the
                     // generation on every tick) is discarded here, and the draw loop is what schedules
@@ -1520,7 +1681,10 @@ class CanvasState(
         if (includeFlow) paintFlow?.invoke(page, r, cover)
         InkFade.paint(items.over, r, f) { it.paint(r) }
         noteGeometryBuilt(page)
-        return CacheEntry(surface, res, cover)
+        return CacheEntry(surface, res, cover).also {
+            it.coverAll(items.under)
+            it.coverAll(items.over)
+        }
     }
 
     /** Record that [page]'s strokes now hold ribbon geometry. Called from the cache threads too, so
@@ -1790,19 +1954,45 @@ class CanvasState(
     /** Append a single just-committed stroke into an existing cache (cheap), else rebuild. */
     fun appendToCache(page: Page, item: CanvasItem) {
         if (item.isHighlighterInk()) return // composited live over the page, never cached
-        appendToSharpInk(page, item) // keep the sharp viewport crisp without a full re-render
+        if (isUnderText(page, item)) {
+            // An under-text fill cannot be appended on top of the baked flow text: doing so would
+            // put it above the text until a rebuild. Retain it, drop the stale cache/sharp layer,
+            // and let the pending under-text layer hold it until a correctly ordered build lands.
+            holdCommitted(page, item)
+            invalidatePage(page, keepSharp = false)
+            return
+        }
+        val sharpPatched = appendToSharpInk(page, item) // keep the sharp viewport crisp without a full re-render
         if (pendingSharp) pendingSharpEdits.add(page to item.paintBounds().outset(SHARP_EDIT_PAD))
         val res = clampedRes(page)
         val existing = caches[page]
-        if (existing == null || existing.empty || !existing.usableFor(page, res)) {
-            invalidatePage(page)
+        val buildInFlight = page in pendingInk
+
+        // A build in flight will publish a snapshot taken before this item. Do not paint the old
+        // cache here (that would double-draw while the overlay holds the item); record the region
+        // for the build's publish to replay instead.
+        if (buildInFlight && existing != null && !existing.empty) {
+            holdCommitted(page, item)
+            notePendingRepair(page, item.paintBounds().outset(SHARP_EDIT_PAD))
             return
         }
-        val cover = existing.cover
-        val r = existing.surface.renderer()
-        r.scale(res, res)
-        r.translate(-cover.left, -cover.top)
-        paintItem(item, r)
+
+        if (existing != null && !existing.empty && existing.usableFor(page, res)) {
+            val cover = existing.cover
+            val r = existing.surface.renderer()
+            r.scale(res, res)
+            r.translate(-cover.left, -cover.top)
+            paintItem(item, r)
+            existing.cover(item)
+            releaseCoveredPending(page, existing)
+            return
+        }
+
+        // No usable cache to patch. Retain the finished item until a cache (or the current sharp
+        // layer, which `pendingCommitted` checks) proves it has the pixels. The hold is skipped for
+        // drawing while a valid sharp layer covers it, so the antialiased edge is never doubled.
+        holdCommitted(page, item)
+        invalidatePage(page, keepSharp = sharpPatched)
     }
 
     /**
@@ -1816,18 +2006,34 @@ class CanvasState(
      * [invalidatePage] for a full rebuild.
      */
     fun repairRegion(page: Page, dirtyRect: Rect): Boolean {
-        repairSharpInk(page, dirtyRect) // erase from the sharp ink layer in place, no re-render
+        val sharpPatched = repairSharpInk(page, dirtyRect) // erase from the sharp ink layer in place, no re-render
         if (pendingSharp) pendingSharpEdits.add(page to dirtyRect)
-        val entry = caches[page] ?: return false
+        val entry = caches[page]
+        if (entry == null) {
+            // No cache to patch. Retain the survivors through the overlay while the draw loop
+            // rebuilds the page. A current sharp layer suppresses the overlay draw until the
+            // cache proves it has the item.
+            holdItemsIntersecting(page, dirtyRect)
+            return false
+        }
         if (entry.empty) {
             // The sentinel owns no pixels, so it can never be repaired in place. Drop it and let the
             // next draw rebuild from the page's current items; a redo that reintroduced ink would
             // otherwise stay invisible until some unrelated invalidation.
-            invalidatePage(page)
+            holdItemsIntersecting(page, dirtyRect)
+            invalidatePage(page, keepSharp = sharpPatched)
             return false
         }
+        if (page in pendingInk) {
+            // The build's snapshot can predate this repair. Replay the region onto the published
+            // cache instead of patching a surface that is about to be replaced. A current sharp
+            // layer suppresses the overlay draw until the cache proves it has the item.
+            holdItemsIntersecting(page, dirtyRect)
+            notePendingRepair(page, dirtyRect)
+            return true
+        }
         repaintCached(entry, page, dirtyRect)
-        if (page in pendingInk) repairedMeanwhile[page] = repairedMeanwhile[page]?.union(dirtyRect) ?: dirtyRect
+        releaseCoveredPending(page, entry)
         return true
     }
 
@@ -1843,6 +2049,24 @@ class CanvasState(
         r.clear()
         paintInk(page, r, rect)
         r.restore()
+
+        // The region was cleared and repainted from the model. Update the coverage proof to the
+        // exact items that now have pixels here, so a retained item can be released only when the
+        // cache really contains it.
+        entry.cachedItems.removeAll { it.paintBounds().intersects(rect) }
+        val n = PageLayers.underText(page.items)
+        if (!flowLifted) {
+            for (i in 0 until n) {
+                val item = page.items[i]
+                if (!isLiftedItem(item) && item.paintBounds().intersects(rect)) entry.cover(item)
+            }
+        }
+        for (i in n until page.items.size) {
+            val item = page.items[i]
+            if (!isLiftedItem(item) && !item.isHighlighterInk() && item.paintBounds().intersects(rect)) {
+                entry.cover(item)
+            }
+        }
     }
 
     /** Repaint [page]'s cached ink where it meets [region]: the fills under its typed text, the text, then the rest. */
@@ -1882,14 +2106,27 @@ class CanvasState(
     var paintLiftedUnderText: ((page: Page, r: Renderer) -> Unit)? = null
 
     fun invalidatePage(page: Page) {
+        invalidatePage(page, keepSharp = false)
+    }
+
+    /**
+     * Drop only the page's ink cache. When [keepSharp] is true, a sharp frame that was just patched
+     * for this page is still valid: keep it and its generation, so a commit does not fall back to a
+     * soft page cache until a new sharp render actually lands. Otherwise the existing safe
+     * invalidation (including the sharp frame) is unchanged.
+     */
+    private fun invalidatePage(page: Page, keepSharp: Boolean) {
         caches.remove(page)
         staleInk.remove(page)
+        repairedMeanwhile.remove(page)
         if (roomView?.page === page && roomView?.live == false) roomView = null
         // Ink-only: the PDF/template background of this and every other page is still valid, so no
         // background request is cancelled. The ink generation skips its own queued builds.
-        clearSharpViewport()
+        if (!keepSharp) {
+            clearSharpViewport()
+            sharpGen++
+        }
         cacheGen++
-        sharpGen++
     }
 
     /**
@@ -1934,6 +2171,7 @@ class CanvasState(
     fun invalidatePageGeometry() {
         bgGen++
         cancelBackgroundRenders()
+        repairedMeanwhile.clear()
         cacheGen++
         sharpGen++
         clearSharpViewport()
@@ -1947,6 +2185,10 @@ class CanvasState(
         unbaked.clear()
         hlCaches.clear()
         wetInk.clear()
+        repairedMeanwhile.clear()
+        // Same-document invalidation (theme/font/flow) must keep retained commits. A real
+        // document replacement calls clearPendingCommits() explicitly. A page temporarily removed
+        // from the document model keeps its pending reference so a re-add can still render it.
         bgGen++
         cancelBackgroundRenders()
         clearSharpViewport()
@@ -2047,6 +2289,7 @@ class CanvasState(
     fun refreshInk(pages: Collection<Page>) {
         cacheGen++
         sharpGen++
+        repairedMeanwhile.clear()
         clearSharpViewport() // this pass cannot patch the sharp layer, and its generation just moved
         for (page in pages) {
             if (page !in caches) continue
@@ -2091,6 +2334,9 @@ class CanvasState(
             }
             for ((page, rect) in byPage) repairRegion(page, rect.outset(SHARP_EDIT_PAD))
         }
+        // The generation bump discards any build that was in flight; the replacement build reads
+        // the model, so replay records made against the discarded snapshot must not leak into it.
+        repairedMeanwhile.clear()
         cacheGen++
     }
 
@@ -2110,6 +2356,7 @@ class CanvasState(
     fun invalidateCachesForZoom() {
         cacheGen++
         bgGen++
+        repairedMeanwhile.clear()
         cancelBackgroundRenders()
         clearSharpViewport()
     }
@@ -2152,6 +2399,8 @@ class CanvasState(
     fun dropCachesExcept(visible: Set<Page>) {
         caches.keys.retainAll(visible)
         staleInk.retainAll(visible)
+        // Do not drop retained commits for off-band pages: the cache may be gone, and the
+        // reference-only pending record is the only visible copy until the page is rebuilt.
         bgCaches.keys.retainAll(visible)
         if (hlCaches.isNotEmpty()) {
             val keep = HashSet<Stroke>()
@@ -2331,12 +2580,24 @@ class CanvasState(
      * makes it unusable; writes and erases patch the ink layer directly ([appendToSharpInk] /
      * [repairSharpInk]) so they keep it valid.
      */
+    /**
+     * The one authority for whether [f] may be drawn and may suppress the pending overlay. This
+     * includes the same page-flip, row, offset and resolution conditions [CanvasView] applies.
+     */
+    private fun sharpFrameIsDrawable(f: SharpFrame?): Boolean =
+        f != null &&
+            f.gen == sharpGen &&
+            !pageFlipAnimating &&
+            roomView == null &&
+            isPastResolutionCap() &&
+            (verticalScroll || (flipOffsetX == 0.0 && f.row == currentRow))
+
     fun sharpViewportBlit(): SharpBlit? {
         val f = sharpFrame ?: return null
         // A viewport raster holds complete pixels, including paper/background. Unlike the
         // per-page caches it cannot be re-used on a different paginated row: otherwise the
         // previous page is drawn across the new one until its fresh sharp frame finishes.
-        if (f.gen != sharpGen || pageFlipAnimating || (!verticalScroll && (flipOffsetX != 0.0 || f.row != currentRow))) return null
+        if (!sharpFrameIsDrawable(f)) return null
         val scale = zoom / f.z
         val o = origin() // live origin, incl. overscroll lift, so the sharp page rides the pull too
         val o0 = originFor(f.sx, f.sy, f.z)
@@ -2348,7 +2609,7 @@ class CanvasState(
     /** Whether [sharpFrame] already covers the current view exactly (no pan or zoom since). */
     fun sharpFrameCoversView(): Boolean {
         val f = sharpFrame ?: return false
-        if (f.gen != sharpGen || pageFlipAnimating || (!verticalScroll && (flipOffsetX != 0.0 || f.row != currentRow))) return false
+        if (!sharpFrameIsDrawable(f)) return false
         if (f.z != zoom) return false
         val o = origin()
         val o0 = originFor(f.sx, f.sy, f.z)
@@ -2443,7 +2704,12 @@ class CanvasState(
                         // Retire the old frame first: a never-drawn one is recycled there, a drawn
                         // one is only dropped for GC because the Canvas may still hold it.
                         dropSharpFrame()
-                        sharpFrame = SharpFrame(b, i, sx, sy, z, gen, row, seq)
+                        sharpFrame = SharpFrame(b, i, sx, sy, z, gen, row, seq).also { frame ->
+                            for (d in draws) {
+                                frame.coverAll(d.items.under)
+                                frame.coverAll(d.items.over)
+                            }
+                        }
                         val down = debugPenDownNs
                         if (down > 0L) {
                             debugInkSharpMs = (System.nanoTime() - down) / 1_000_000L
@@ -2523,10 +2789,11 @@ class CanvasState(
     }
 
     /** Paint a just-committed stroke into the live sharp ink layer so it stays crisp (no re-render). */
-    private fun appendToSharpInk(page: Page, item: CanvasItem) {
-        val f = sharpFrame ?: return
+    private fun appendToSharpInk(page: Page, item: CanvasItem): Boolean {
+        if (isUnderText(page, item)) return false
+        val f = sharpFrame?.takeIf(::sharpFrameIsDrawable) ?: return false
         val idx = document.pages.indexOf(page)
-        val pr = pageRects.getOrNull(idx) ?: return
+        val pr = pageRects.getOrNull(idx) ?: return false
         val o0 = originFor(f.sx, f.sy, f.z)
         val r = f.ink.renderer()
         r.save()
@@ -2537,13 +2804,15 @@ class CanvasState(
         applyPageTransform(r, page)
         paintItem(item, r)
         r.restore()
+        f.cover(item)
+        return true
     }
 
     /** Repair an erased region of the live sharp ink layer in place (background layer untouched). */
-    private fun repairSharpInk(page: Page, dirtyRect: Rect) {
-        val f = sharpFrame ?: return
+    private fun repairSharpInk(page: Page, dirtyRect: Rect): Boolean {
+        val f = sharpFrame?.takeIf(::sharpFrameIsDrawable) ?: return false
         val idx = document.pages.indexOf(page)
-        val pr = pageRects.getOrNull(idx) ?: return
+        val pr = pageRects.getOrNull(idx) ?: return false
         val o0 = originFor(f.sx, f.sy, f.z)
         val r = f.ink.renderer()
         r.save()
@@ -2556,6 +2825,21 @@ class CanvasState(
         r.clear()
         paintInk(page, r, dirtyRect)
         r.restore()
+        f.cachedItems.removeAll { it.paintBounds().intersects(dirtyRect) }
+        val n = PageLayers.underText(page.items)
+        if (!flowLifted) {
+            for (idx in 0 until n) {
+                val item = page.items[idx]
+                if (!isLiftedItem(item) && item.paintBounds().intersects(dirtyRect)) f.cover(item)
+            }
+        }
+        for (idx in n until page.items.size) {
+            val item = page.items[idx]
+            if (!isLiftedItem(item) && !item.isHighlighterInk() && item.paintBounds().intersects(dirtyRect)) {
+                f.cover(item)
+            }
+        }
+        return true
     }
 
     internal fun originFor(sx: Double, sy: Double, z: Double): Pt {

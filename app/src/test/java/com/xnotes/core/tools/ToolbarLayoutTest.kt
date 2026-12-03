@@ -29,10 +29,25 @@ class ToolbarLayoutTest {
             d.sections[3].entries.map { it.item },
         )
         assertEquals(
-            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.CALCULATOR, ToolbarItem.MARKUP),
+            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.CALCULATOR, ToolbarItem.MARKUP),
             d.sections[4].entries.map { it.item },
         )
         assertEquals(listOf(ToolbarItem.FULLSCREEN), d.sections[10].entries.map { it.item })
+    }
+
+    @Test fun aStoredRulerChipBecomesTheGeometryToolsMenu() {
+        val raw = ToolbarLayout.DEFAULT.toRaw()
+        val back = ToolbarLayout.fromRaw(raw)
+        assertTrue(back.items().contains(ToolbarItem.GEOMETRY_TOOLS))
+        assertEquals("ruler", ToolbarItem.GEOMETRY_TOOLS.id)
+    }
+
+    @Test fun secondColourIsAFirstClassMovableItem() {
+        assertTrue(ToolbarItem.SECOND_COLOR in ToolbarLayout.NOTE_ITEMS)
+        assertTrue(ToolbarItem.SECOND_COLOR in ToolbarLayout.CANVAS_ITEMS)
+        val items = ToolbarLayout.DEFAULT.items()
+        assertEquals(items.indexOf(ToolbarItem.COLORS) + 1, items.indexOf(ToolbarItem.SECOND_COLOR))
+        assertTrue(ToolbarItem.SECOND_COLOR in ToolbarLayout.COMPACT_DEFAULT.items())
     }
 
     @Test fun defaultContainsEveryItemOnce() {
@@ -203,7 +218,7 @@ class ToolbarLayoutTest {
         assertTrue(ToolbarItem.TEXT !in ToolbarLayout.CANVAS_ITEMS)
         assertTrue(ToolbarItem.MARKUP !in ToolbarLayout.CANVAS_ITEMS)
         assertTrue(ToolbarItem.CALCULATOR in ToolbarLayout.CANVAS_ITEMS)
-        assertTrue(ToolbarItem.RULER in ToolbarLayout.CANVAS_ITEMS)
+        assertTrue(ToolbarItem.GEOMETRY_TOOLS in ToolbarLayout.CANVAS_ITEMS)
         assertTrue(ToolbarItem.INPUT_CUSTOM in ToolbarLayout.CANVAS_ITEMS)
         assertTrue(ToolbarItem.STYLES in ToolbarLayout.CANVAS_ITEMS)
         assertTrue(ToolbarItem.WAYPOINTS in ToolbarLayout.CANVAS_ITEMS)

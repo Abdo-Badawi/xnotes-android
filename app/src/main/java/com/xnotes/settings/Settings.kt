@@ -162,6 +162,10 @@ data class Settings(
                 for (tool in ToolDefaults.persistedTools) {
                     toolsObj.optJSONObject(tool.id)?.let { tools[tool] = toolConfig(it, tool) }
                 }
+            } else if (o.length() == 0) {
+                // A first launch: the magic pen starts in its Neon style. Anyone with saved
+                // settings (even one written before tool configs existed) keeps their own.
+                tools[Tool.PEN] = ToolDefaults.configFor(Tool.PEN).copy(neon = true)
             }
             val shape = toolsObj?.optJSONObject("shape")?.let { shapeConfig(it) } ?: ShapeConfig()
 
@@ -170,7 +174,10 @@ data class Settings(
             return Settings(
                 viewDefaults = o.optJSONObject("view_defaults")
                     ?.let { com.xnotes.platform.ViewSettingsJson.read(it) }
-                    ?: legacyViewDefaults(o.optJSONObject("prefs")),
+                    // A first launch starts with the product defaults (scrollbar on); a file from
+                    // before the View menu keeps the old off default.
+                    ?: if (o.length() == 0) com.xnotes.canvas.ViewSettings()
+                    else legacyViewDefaults(o.optJSONObject("prefs")),
                 tools = tools,
                 shapeConfig = shape,
                 toolbarColorsDark = darkColors,
@@ -253,10 +260,11 @@ data class Settings(
         /** Settings written before the View menu's Global tab: the old PDF dark-mode
          *  checkboxes seed the global invert / keep-images defaults. */
         private fun legacyViewDefaults(prefs: JSONObject?): com.xnotes.canvas.ViewSettings {
-            if (prefs == null) return com.xnotes.canvas.ViewSettings()
+            if (prefs == null) return com.xnotes.canvas.ViewSettings(scrollbar = false)
             return com.xnotes.canvas.ViewSettings(
                 invert = if (prefs.optBoolean("pdf_dark_mode", false)) 100 else 0,
                 keepImages = prefs.optBoolean("pdf_keep_image_colors", false),
+                scrollbar = false,
             )
         }
 

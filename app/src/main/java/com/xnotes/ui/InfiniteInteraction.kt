@@ -56,7 +56,7 @@ import kotlin.math.min
 /** What the current gesture is doing. */
 enum class CanvasPointerMode {
     IDLE, PAN, PINCH, DRAW, ERASE, SHAPE, BAND, LASSO, MOVE, RESIZE, ROTATE, VERTEX, POLYGON,
-    CONNECT, JOINT, SLIDE, TAPE, RULER_MOVE, RULER_ROTATE,
+    CONNECT, JOINT, SLIDE, TAPE, RULER_MOVE, RULER_ROTATE, GUIDE_MOVE, GUIDE_RESIZE, GUIDE_ROTATE,
 }
 
 /**
@@ -142,9 +142,16 @@ class InfiniteInteraction(
     private val onUserMovedView: () -> Unit = {},
     /** The canvas straightedge, shared with the host so its toolbar and overlay can see it. */
     private val ruler: com.xnotes.canvas.Ruler = com.xnotes.canvas.Ruler(),
-    /** The ruler moved, turned or changed a lock: repaint the host's overlay. */
+    private val compass: com.xnotes.canvas.GeometryGuide = com.xnotes.canvas.GeometryGuide(com.xnotes.canvas.GeometryToolKind.COMPASS),
+    private val protractor: com.xnotes.canvas.GeometryGuide = com.xnotes.canvas.GeometryGuide(com.xnotes.canvas.GeometryToolKind.PROTRACTOR),
+    private val setSquare: com.xnotes.canvas.GeometryGuide = com.xnotes.canvas.GeometryGuide(com.xnotes.canvas.GeometryToolKind.SET_SQUARE),
+    /** A guide moved, turned or resized: repaint the host's overlay. */
     private val onRulerChanged: () -> Unit = {},
 ) {
+
+    private val geometryGuides = listOf(compass, protractor, setSquare)
+    private var activeGuide: com.xnotes.canvas.GeometryGuide? = null
+    private var guideGrabOffset = Pt.ZERO
 
     // Ruler drag state, in viewport pixels.
     private var rulerGrabOffset = Pt.ZERO
@@ -504,6 +511,7 @@ class InfiniteInteraction(
         endLift()
         onWetStroke(null)
         onLiftSelection(emptyList(), LiftTransform.NONE)
+        activeGuide = null
         stylusButtons.reset()
     }
 
@@ -521,6 +529,8 @@ class InfiniteInteraction(
         }
         // The straightedge sits over the canvas: its handles, locks and body take the press first.
         if (handleRulerDown(e.getX(0).toDouble(), e.getY(0).toDouble(), e)) return
+        // The finite geometry guides only take the press on a handle, so ink can cross their body.
+        if (handleGuideDown(e.getX(0).toDouble(), e.getY(0).toDouble())) return
         // A press off an open label: a finger's tap ends the edit and its drag scrolls with it kept
         // open, as on a note; anything else ends it and goes on as usual.
         if (isEditingText()) {
@@ -602,6 +612,52 @@ class InfiniteInteraction(
             effective == Tool.TAPE -> beginTape(vx, vy)
             else -> beginPan(vx, vy, fromPenButton = buttonHeld && penButtonTool == Tool.PAN)
         }
+    }
+
+    // --- geometry guides ---
+
+    private fun handleGuideDown(vx: Double, vy: Double): Boolean {
+        val v = Pt(vx, vy)
+        val density = devicePxPerDp()
+        for (g in geometryGuides) {
+            if (!g.visible) continue
+            if (g.hitRotate(v, density)) {
+                activeGuide = g
+                mode = CanvasPointerMode.GUIDE_ROTATE
+                return true
+            }
+            if (g.hitRadius(v, density)) {
+                activeGuide = g
+                mode = CanvasPointerMode.GUIDE_RESIZE
+                return true
+            }
+            if (g.hitCenter(v, density)) {
+                activeGuide = g
+                guideGrabOffset = g.center - v
+                mode = CanvasPointerMode.GUIDE_MOVE
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun updateGuideMove(v: Pt) {
+        activeGuide?.center = v + guideGrabOffset
+        onRulerChanged()
+        requestRender()
+    }
+
+    private fun updateGuideResize(v: Pt) {
+        val g = activeGuide ?: return
+        g.resizeTo(v, g.minSizePx(devicePxPerDp()), g.maxSizePx(devicePxPerDp()))
+        onRulerChanged()
+        requestRender()
+    }
+
+    private fun updateGuideRotate(v: Pt) {
+        activeGuide?.rotateTo(v)
+        onRulerChanged()
+        requestRender()
     }
 
     // --- ruler ---
@@ -851,6 +907,9 @@ class InfiniteInteraction(
             CanvasPointerMode.DRAW -> extendDraw(e)
             CanvasPointerMode.RULER_MOVE -> updateRulerMove(e)
             CanvasPointerMode.RULER_ROTATE -> updateRulerRotate(e)
+            CanvasPointerMode.GUIDE_MOVE -> updateGuideMove(Pt(e.getX(0).toDouble(), e.getY(0).toDouble()))
+            CanvasPointerMode.GUIDE_RESIZE -> updateGuideResize(Pt(e.getX(0).toDouble(), e.getY(0).toDouble()))
+            CanvasPointerMode.GUIDE_ROTATE -> updateGuideRotate(Pt(e.getX(0).toDouble(), e.getY(0).toDouble()))
             CanvasPointerMode.ERASE -> extendErase(e)
             CanvasPointerMode.SHAPE -> extendShape(e.getX(0).toDouble(), e.getY(0).toDouble())
             CanvasPointerMode.TAPE -> extendTape(e.getX(0).toDouble(), e.getY(0).toDouble())
@@ -938,6 +997,7 @@ class InfiniteInteraction(
             CanvasPointerMode.JOINT -> endJoint(e.eventTime)
             CanvasPointerMode.SLIDE -> endSlide()
             CanvasPointerMode.POLYGON -> endPolygonTap(viewport.viewportToContent(Pt(e.getX(0).toDouble(), e.getY(0).toDouble())), e.eventTime)
+            CanvasPointerMode.GUIDE_MOVE, CanvasPointerMode.GUIDE_RESIZE, CanvasPointerMode.GUIDE_ROTATE -> activeGuide = null
             CanvasPointerMode.IDLE -> dismissPressAt?.let { at ->
                 dismissPressAt = null
                 if (tapCandidate) shapeTap(at)

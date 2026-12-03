@@ -31,7 +31,7 @@ enum class ToolbarItem(val id: String) {
     WAND("wand"),
     TAPE("tape"),
     SHAPE("shape"),
-    RULER("ruler"),
+    GEOMETRY_TOOLS("ruler"),
     TEXT("text"),
     TEXT_BOX("text_box"),
 
@@ -52,6 +52,9 @@ enum class ToolbarItem(val id: String) {
     ZOOM_LOCK("zoom_lock"),
     FULLSCREEN("fullscreen"),
     COLORS("colors"),
+
+    /** The second ink colour input customization's alt-write uses; a swatch, not a tool. */
+    SECOND_COLOR("second_color"),
 
     /** Canvas only: saved views, which are what page numbers are on an unbounded surface. */
     WAYPOINTS("waypoints"),
@@ -167,7 +170,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         /** Later-added items that belong beside an existing one in stored layouts. */
         private val INSERT_AFTER = mapOf(
             ToolbarItem.BALLPOINT to ToolbarItem.PEN,
-            ToolbarItem.RULER to ToolbarItem.SHAPE,
+            ToolbarItem.GEOMETRY_TOOLS to ToolbarItem.SHAPE,
             ToolbarItem.TEXT_BOX to ToolbarItem.TEXT,
             ToolbarItem.VIEW to ToolbarItem.STYLES,
             ToolbarItem.MARGINS to ToolbarItem.STYLES,
@@ -178,6 +181,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.INPUT_CUSTOM to ToolbarItem.VIEW,
             ToolbarItem.CLEAR_WRITINGS to ToolbarItem.ERASER,
             ToolbarItem.CALCULATOR to ToolbarItem.TEXT_BOX,
+            ToolbarItem.SECOND_COLOR to ToolbarItem.COLORS,
         )
 
         /**
@@ -191,8 +195,8 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
             ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.WAND,
-            ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.CALCULATOR,
-            ToolbarItem.IMAGE, ToolbarItem.COLORS, ToolbarItem.UNDO, ToolbarItem.REDO,
+            ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.CALCULATOR,
+            ToolbarItem.IMAGE, ToolbarItem.COLORS, ToolbarItem.SECOND_COLOR, ToolbarItem.UNDO, ToolbarItem.REDO,
             ToolbarItem.STYLES, ToolbarItem.INPUT_CUSTOM,
             ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP,
             ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK, ToolbarItem.FULLSCREEN,
@@ -212,9 +216,9 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.CLEAR_WRITINGS,
             ),
             listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.INSERT_SPACE, ToolbarItem.SCREENSHOT),
-            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.CALCULATOR, ToolbarItem.MARKUP),
+            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.CALCULATOR, ToolbarItem.MARKUP),
             listOf(ToolbarItem.IMAGE),
-            listOf(ToolbarItem.COLORS),
+            listOf(ToolbarItem.COLORS, ToolbarItem.SECOND_COLOR),
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),
             listOf(ToolbarItem.PAGE_NAV, ToolbarItem.STYLES, ToolbarItem.MARGINS, ToolbarItem.VIEW, ToolbarItem.INPUT_CUSTOM),
             listOf(ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK),
@@ -261,9 +265,9 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ),
             listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO),
-            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.CALCULATOR),
+            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.CALCULATOR),
             listOf(ToolbarItem.IMAGE),
-            listOf(ToolbarItem.COLORS),
+            listOf(ToolbarItem.COLORS, ToolbarItem.SECOND_COLOR),
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),
             listOf(ToolbarItem.STYLES, ToolbarItem.INPUT_CUSTOM, ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP),
             listOf(ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK),

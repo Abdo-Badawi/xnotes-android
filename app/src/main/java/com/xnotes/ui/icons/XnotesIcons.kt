@@ -216,6 +216,29 @@ object XnotesIcons {
         "M20.6 14.2a2.6 2.6 0 0 1 0 3.7l-2.7 2.7a2.6 2.6 0 0 1-3.7 0L3.4 9.8a2.6 2.6 0 0 1 0-3.7l2.7-2.7a2.6 2.6 0 0 1 3.7 0Z",
         "M12 5.6 9.6 8", "M15.2 8.8 12.8 11.2", "M18.4 12 16 14.4",
     )
+    /** The Geometry Tools menu: a set square crossed by a straightedge. */
+    val geometry = icon(
+        "M4 20 12 4l8 16Z",
+        "M8 13h8",
+        "M4 20h16",
+    )
+    val compass = icon(
+        circle(12.0, 5.0, 2.0),
+        "M12 7 8 21",
+        "M12 7l4 14",
+        "M9 16h6",
+    )
+    val protractor = icon(
+        "M3 16a9 9 0 0 1 18 0Z",
+        "M3 16h18",
+        "M12 7v3",
+        "M7.2 8.2l1.8 2.4",
+        "M16.8 8.2l-1.8 2.4",
+    )
+    val setSquare = icon(
+        "M4 20V5l15 15Z",
+        "M4 16h4v4",
+    )
     val calculator = icon(
         "M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
         "M8 7h8",

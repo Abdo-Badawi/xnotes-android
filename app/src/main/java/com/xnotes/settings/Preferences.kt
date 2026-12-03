@@ -24,7 +24,8 @@ data class Preferences(
     val cornerStyle: CornerStyle = CornerStyle.ROUNDED,
     val toolbarLook: ToolbarLook = ToolbarLook(),
     val hideWindowDecoration: Boolean = false,
-    val pageColor: Rgba? = null, // null ⇒ follow theme paper
+    /** The default paper colour; null follows the theme paper. */
+    val pageColor: Rgba? = Rgba(255, 255, 255, 255),
     val pageTemplatePdf: String? = null,
     val defaultTemplate: String = "color", // "color" | "pdf"
     val defaultPageSize: PageSize = PageSize.A4,
@@ -84,12 +85,6 @@ data class Preferences(
     val disableFrontBuffering: Boolean = false,
     /** Open in fullscreen; null ⇒ auto (on unless the display has a camera cutout). */
     val startFullscreen: Boolean? = null,
-    /** An imported Helix code theme's file path, or null for the built-in colours. */
-    val codeThemePath: String? = null,
-    /** The imported code theme's original file name, shown in preferences. */
-    val codeThemeName: String? = null,
-    /** Language "Paste as Code" assigns to pasted blocks; "plain" pastes unhighlighted. */
-    val defaultCodeLanguage: String = "cpp",
     /** Language the format bar's code toggle last applied; "" until a language is picked. */
     val lastCodeLanguage: String = "",
     /** Whether typed markdown markers (# - ** `) convert the text as you write. */
@@ -187,9 +182,6 @@ data class Preferences(
             if (toolbarLook.shortScale != 1f) put("toolbar_short_scale", toolbarLook.shortScale.toDouble())
             if (toolbarLook.fullScale != 1f) put("toolbar_full_scale", toolbarLook.fullScale.toDouble())
             startFullscreen?.let { put("start_fullscreen", it) }
-            codeThemePath?.let { put("code_theme_path", it) }
-            codeThemeName?.let { put("code_theme_name", it) }
-            put("default_code_language", defaultCodeLanguage)
             lastCodeLanguage.takeIf { it.isNotEmpty() }?.let { put("last_code_language", it) }
             put("markdown_input", markdownInput)
             put("slash_commands", slashCommands)
@@ -310,10 +302,6 @@ data class Preferences(
                 maxCacheResolution = o.optInt("max_cache_resolution", 2048).coerceIn(1024, 4096),
                 disableFrontBuffering = o.optBoolean("disable_front_buffering", false),
                 startFullscreen = if (o.has("start_fullscreen")) o.getBoolean("start_fullscreen") else null,
-                codeThemePath = o.optString("code_theme_path").ifEmpty { null },
-                codeThemeName = o.optString("code_theme_name").ifEmpty { null },
-                defaultCodeLanguage = o.optString("default_code_language", "cpp")
-                    .lowercase().trim().ifEmpty { "cpp" },
                 lastCodeLanguage = o.optString("last_code_language").lowercase().trim(),
                 markdownInput = o.optBoolean("markdown_input", true),
                 slashCommands = o.optBoolean("slash_commands", true),

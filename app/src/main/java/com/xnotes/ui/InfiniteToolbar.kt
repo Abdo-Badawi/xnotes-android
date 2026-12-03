@@ -84,6 +84,9 @@ fun InfiniteToolbar(
     // Which swatch has the colour picker open, as on the paged bar: tapping the armed swatch again
     // opens it, so the five colours are both the ink and the way to change it.
     var switcherIndex by remember { mutableStateOf<Int?>(null) }
+    // Read the update counters so the Geometry Tools button's active state follows guide changes.
+    @Suppress("UNUSED_VARIABLE")
+    val geometryTick = editor.geometryTick
 
     // The three-state host supplies these; a docked bar leaves them null and looks unchanged.
     val onExpand = LocalToolbarExpand.current
@@ -155,11 +158,10 @@ fun InfiniteToolbar(
                         active = editor.wandEnabled,
                     ) { editor.toggleWand() }
 
-                    ToolbarItem.RULER -> ToolbarIcon(
-                        XnotesIcons.ruler,
-                        stringResource(R.string.tool_ruler),
-                        active = editor.rulerVisible,
-                    ) { editor.toggleRuler() }
+                    ToolbarItem.GEOMETRY_TOOLS -> GeometryToolsButton(
+                        active = { editor.geometryVisible(it) },
+                        onToggle = { editor.toggleGeometryTool(it) },
+                    )
 
                     ToolbarItem.CALCULATOR -> ToolbarIcon(
                         XnotesIcons.calculator,
@@ -197,6 +199,8 @@ fun InfiniteToolbar(
                                 if (switcherIndex == i) ColorSwitcherPopup(editor, i) { switcherIndex = null }
                             }
                         }
+                    ToolbarItem.SECOND_COLOR ->
+                        if (host.preferences.inputCustomization.altColorEnabled) AltSecondColorButton(host)
 
                     ToolbarItem.UNDO ->
                         ToolbarIcon(XnotesIcons.undo, stringResource(R.string.undo), enabled = editor.canUndo, shortcut = Keys.UNDO) { editor.undo() }

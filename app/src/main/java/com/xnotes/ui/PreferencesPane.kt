@@ -119,7 +119,6 @@ fun PreferencesPane(
     sidebarOpen: Boolean,
     onShowSidebar: () -> Unit,
     onBackToHome: () -> Unit,
-    onImportCodeTheme: () -> Unit = {},
     onImportFont: () -> Unit = {},
     onBackup: (export: Boolean) -> Unit = {},
 ) {
@@ -465,40 +464,6 @@ fun PreferencesPane(
                 color = palette.textDim.toComposeColor(),
                 fontSize = 12.sp,
             )
-
-            if (editor.treeSitterAvailable) {
-                HorizontalDivider(color = palette.border.toComposeColor())
-                SectionTitle(stringResource(R.string.pref_code_highlighting))
-
-                val langOptions = editor.scmLanguages().map { it to it }
-                FieldLabel(stringResource(R.string.pref_default_code_language))
-                Text(
-                    stringResource(R.string.pref_code_language_help),
-                    color = palette.textDim.toComposeColor(),
-                    fontSize = 12.sp,
-                )
-                OptionDropdown(listOf("plain" to stringResource(R.string.code_plain)) + langOptions, prefs.defaultCodeLanguage) {
-                    update(prefs.copy(defaultCodeLanguage = it))
-                }
-
-                FieldLabel(stringResource(R.string.pref_code_theme))
-                Text(
-                    stringResource(R.string.pref_code_theme_help),
-                    color = palette.textDim.toComposeColor(),
-                    fontSize = 12.sp,
-                )
-                if (editor.hasCustomCodeTheme) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            prefs.codeThemeName ?: stringResource(R.string.custom_theme),
-                            color = palette.text.toComposeColor(),
-                            fontSize = 13.sp,
-                        )
-                        TextButton(onClick = { editor.resetCodeTheme() }) { Text(stringResource(R.string.reset), fontSize = 13.sp) }
-                    }
-                }
-                TextButton(onClick = { onImportCodeTheme() }) { Text(stringResource(R.string.import_theme), fontSize = 13.sp) }
-            }
 
             HorizontalDivider(color = palette.border.toComposeColor())
             SectionTitle(stringResource(R.string.pref_fonts))

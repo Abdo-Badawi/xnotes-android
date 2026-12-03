@@ -15,6 +15,7 @@ import com.xnotes.core.model.TapePattern
 import com.xnotes.core.pal.FontFace
 import com.xnotes.core.text.TableBorders
 import com.xnotes.core.tools.MarkupMode
+import com.xnotes.canvas.GeometryToolKind
 import com.xnotes.core.tools.Tool
 import com.xnotes.core.tools.ToolbarItem
 import com.xnotes.platform.FontCatalog
@@ -79,6 +80,15 @@ val MarkupMode.labelRes: Int
 
 
 @get:StringRes
+val GeometryToolKind.labelRes: Int
+    get() = when (this) {
+        GeometryToolKind.RULER -> R.string.tool_ruler
+        GeometryToolKind.COMPASS -> R.string.tool_compass
+        GeometryToolKind.PROTRACTOR -> R.string.tool_protractor
+        GeometryToolKind.SET_SQUARE -> R.string.tool_set_square
+    }
+
+@get:StringRes
 val ToolbarItem.labelRes: Int
     get() = when (this) {
         ToolbarItem.HOME -> R.string.toolbar_home
@@ -101,7 +111,7 @@ val ToolbarItem.labelRes: Int
         ToolbarItem.TAPE -> R.string.tool_tape
         ToolbarItem.INSERT_SPACE -> R.string.tool_insert_space
         ToolbarItem.SHAPE -> R.string.tool_shape
-        ToolbarItem.RULER -> R.string.tool_ruler
+        ToolbarItem.GEOMETRY_TOOLS -> R.string.tool_geometry_tools
         ToolbarItem.TEXT -> R.string.tool_text
         ToolbarItem.TEXT_BOX -> R.string.tool_text_box
         ToolbarItem.CALCULATOR -> R.string.calculator
@@ -119,6 +129,7 @@ val ToolbarItem.labelRes: Int
         ToolbarItem.ZOOM_LOCK -> R.string.toolbar_zoom_lock
         ToolbarItem.FULLSCREEN -> R.string.toolbar_fullscreen
         ToolbarItem.COLORS -> R.string.toolbar_colours
+        ToolbarItem.SECOND_COLOR -> R.string.input_customization_alt_color
         ToolbarItem.WAYPOINTS -> R.string.toolbar_waypoints
         ToolbarItem.MINIMAP -> R.string.toolbar_minimap
     }

@@ -589,7 +589,7 @@ private fun itemIcon(item: ToolbarItem): ImageVector = when (item) {
     ToolbarItem.WAND -> XnotesIcons.magicWand
     ToolbarItem.TAPE -> XnotesIcons.tape
     ToolbarItem.SHAPE -> XnotesIcons.shape
-    ToolbarItem.RULER -> XnotesIcons.ruler
+    ToolbarItem.GEOMETRY_TOOLS -> XnotesIcons.geometry
     ToolbarItem.TEXT -> XnotesIcons.text
     ToolbarItem.TEXT_BOX -> XnotesIcons.textBox
     ToolbarItem.CALCULATOR -> XnotesIcons.calculator
@@ -607,6 +607,7 @@ private fun itemIcon(item: ToolbarItem): ImageVector = when (item) {
     ToolbarItem.FULLSCREEN -> XnotesIcons.fullscreen
     ToolbarItem.INPUT_CUSTOM -> XnotesIcons.inputCustom
     ToolbarItem.COLORS -> XnotesIcons.more
+    ToolbarItem.SECOND_COLOR -> XnotesIcons.eyedropper
     ToolbarItem.WAYPOINTS -> XnotesIcons.bookmark
     ToolbarItem.MINIMAP -> XnotesIcons.map
 }

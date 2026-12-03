@@ -44,8 +44,8 @@ data class ViewSettings(
     val keepImages: Boolean = false,
     /** Whole-file page rotation, clockwise degrees: 0, 90, 180 or 270. */
     val rotation: Int = 0,
-    /** Whether the canvas-area scrollbar is shown (off by default). */
-    val scrollbar: Boolean = false,
+    /** Whether the canvas-area scrollbar is shown (on by default). */
+    val scrollbar: Boolean = true,
 ) {
     companion object {
         val ROTATIONS = listOf(0, 90, 180, 270)

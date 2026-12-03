@@ -20,6 +20,10 @@
     <string name="tool_insert_space">Insert space</string>
     <string name="tool_shape">Shape</string>
     <string name="tool_ruler">Ruler</string>
+    <string name="tool_geometry_tools">Geometry tools</string>
+    <string name="tool_compass">Compass</string>
+    <string name="tool_protractor">Protractor</string>
+    <string name="tool_set_square">Set square</string>
     <string name="tool_text">Text</string>
     <string name="tool_text_box">Text box</string>
     <string name="tool_markup">PDF text markup</string>
@@ -443,14 +447,7 @@
     <string name="pref_cache_help">Higher feels smoother when you pan and zoom but uses more memory. Your ink and PDFs look just as crisp either way.</string>
     <string name="pref_disable_front_buffering">Disable front buffering</string>
     <string name="pref_front_buffering_help">Front buffering paints the pen\'s ink straight into the frame the screen is showing, which is what makes it feel instant. A few panels do not hand that over cleanly, and there the ink can flicker or fall behind the nib. Turn it off on those and every stroke goes through the ordinary canvas.</string>
-    <string name="pref_code_highlighting">Code highlighting</string>
-    <string name="pref_default_code_language">Default code language</string>
-    <string name="pref_code_language_help">\"Paste as Code\" highlights the pasted block in this language.</string>
     <string name="code_plain">plain (no highlighting)</string>
-    <string name="pref_code_theme">Code theme</string>
-    <string name="pref_code_theme_help">Import a Helix editor theme (.toml) to recolour code.</string>
-    <string name="custom_theme">Custom theme</string>
-    <string name="import_theme">Import theme…</string>
     <string name="pref_fonts">Fonts</string>
     <string name="pref_fonts_help">Import a .ttf or .otf to offer it in the text font pickers.</string>
     <string name="import_font">Import font…</string>
@@ -770,9 +767,6 @@
     <string name="rotate_right">Right</string>
     <string name="rotate_left">Left</string>
     <string name="rotate_upside_down">Upside down</string>
-    <string name="err_helix_theme">Not a usable Helix theme (a self-contained .toml is needed).</string>
-    <string name="err_store_theme">Couldn\'t store the theme file.</string>
-    <string name="code_theme_imported">Code theme imported.</string>
     <string name="font_imported">Font \"%1$s\" imported.</string>
     <string name="err_import_font">Could not import that font.</string>
     <string name="font_err_unavailable">Fonts are unavailable.</string>

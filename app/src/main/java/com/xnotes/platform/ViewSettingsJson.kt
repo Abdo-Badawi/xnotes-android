@@ -26,7 +26,9 @@ internal object ViewSettingsJson {
         if (s.screen != PdfColorFilter.SCREEN_OFF) put("screen", Rgba.toHex(s.screen))
         if (s.keepImages) put("keepImages", true)
         if (s.rotation != 0) put("rotation", s.rotation)
-        if (s.scrollbar) put("scrollbar", true)
+        // Always written: the field's default changed to on, and an old file's missing key
+        // must still read as off so upgrades keep a hidden scrollbar hidden.
+        put("scrollbar", s.scrollbar)
     }
 
     fun read(o: JSONObject): ViewSettings = ViewSettings(

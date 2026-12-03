@@ -475,6 +475,7 @@ class CanvasView @JvmOverloads constructor(
                 r.translate(pr.left, pr.top)
                 paintUnderInk(r, st, page, st.displayRectToPage(page, visible.translate(-pr.left, -pr.top)))
             }
+            drawPendingCommittedPage(r, st, page, pr, underText = true)
             st.cacheForOrSchedule(page)?.takeIf { !it.empty }?.let { blitPageSurface(r, st, page, pr, it.surface) }
         }
         r.restore()
@@ -507,6 +508,7 @@ class CanvasView @JvmOverloads constructor(
                         r.translate(pr.left, pr.top)
                         paintUnderInk(r, st, page, st.displayRectToPage(page, neighbourVisible.translate(-pr.left, -pr.top)))
                     }
+                    drawPendingCommittedPage(r, st, page, pr, underText = true)
                     st.cacheForOrSchedule(page)?.takeIf { !it.empty }?.let { blitPageSurface(r, st, page, pr, it.surface, allowExact = false) }
                 }
                 r.restore()
@@ -571,6 +573,11 @@ class CanvasView @JvmOverloads constructor(
             mainHandler.removeCallbacks(sharpDebounce)
             st.clearSharpViewport()
         }
+
+        // Retained committed ink that belongs over the page's typed/flow content goes here: after
+        // the page caches and sharp frame, before highlighters and page borders. Under-text items
+        // were already drawn inside the page loop before the cache blit.
+        drawPendingCommittedOver(r, st, visible)
 
         // Highlighters composite here, over the finished page (paper + background + ink), so
         // their MULTIPLY blend darkens against everything beneath instead of washing it out —
@@ -829,6 +836,41 @@ class CanvasView @JvmOverloads constructor(
         canvas.drawRect(l, b, r + 1f, b + 1f, borderPaint)
         canvas.drawRect(l, t + 1f, l + 1f, b, borderPaint)
         canvas.drawRect(r, t + 1f, r + 1f, b, borderPaint)
+    }
+
+    /** Draw retained committed items at the normal under-text/over-text ink layer for one page. */
+    private fun drawPendingCommittedPage(
+        r: AndroidRenderer,
+        st: CanvasState,
+        page: Page,
+        pr: Rect,
+        underText: Boolean,
+    ) {
+        if (st.pendingCommitted(page).isEmpty()) return
+        r.withSave {
+            r.clipRect(pr)
+            r.translate(pr.left, pr.top)
+            st.applyPageTransform(r, page)
+            st.paintPendingCommitted(page, r, underText)
+        }
+    }
+
+    /** Over-text retained items for every pending page currently on screen. */
+    private fun drawPendingCommittedOver(r: AndroidRenderer, st: CanvasState, visible: Rect) {
+        val pages = st.pendingCommittedPages()
+        if (pages.isEmpty()) return
+        val origin = st.origin()
+        r.withSave {
+            r.translate(origin.x, origin.y)
+            r.scale(st.zoom, st.zoom)
+            for (page in pages) {
+                val idx = st.document.pages.indexOf(page)
+                if (idx < 0) continue
+                val pr = st.pageRects.getOrNull(idx) ?: continue
+                if (!pr.intersects(visible)) continue
+                drawPendingCommittedPage(r, st, page, pr, underText = false)
+            }
+        }
     }
 
     /** Blit a page-space cache surface into the page's display rect, rotated per the view. The

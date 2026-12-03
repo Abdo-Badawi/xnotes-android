@@ -363,14 +363,7 @@
     <string name="pref_cache_help">设置越高，平移和缩放越流畅，但会使用更多内存。无论如何设置，墨迹和 PDF 都会保持清晰。</string>
     <string name="pref_disable_front_buffering">禁用前缓冲绘制</string>
     <string name="pref_front_buffering_help">前缓冲绘制可降低笔迹延迟。部分屏幕可能出现笔迹闪烁或跟笔延迟，遇到这些问题时可关闭此功能，使用常规画布绘制。</string>
-    <string name="pref_code_highlighting">代码高亮</string>
-    <string name="pref_default_code_language">默认代码语言</string>
-    <string name="pref_code_language_help">“粘贴为代码”会使用此语言高亮粘贴的代码块。</string>
     <string name="code_plain">纯文本（无高亮）</string>
-    <string name="pref_code_theme">代码主题</string>
-    <string name="pref_code_theme_help">导入 Helix 编辑器主题（.toml）以更改代码颜色。</string>
-    <string name="custom_theme">自定义主题</string>
-    <string name="import_theme">导入主题…</string>
     <string name="pref_fonts">字体</string>
     <string name="pref_fonts_help">导入 .ttf 或 .otf 文件，以便在文本字体列表中使用。</string>
     <string name="import_font">导入字体…</string>
@@ -610,9 +603,6 @@
     <string name="err_keep_one_page">笔记必须至少保留一页。</string>
     <string name="page_already_empty">该页面已经为空。</string>
     <string name="pages_already_empty">这些页面已经为空。</string>
-    <string name="err_helix_theme">不是可用的 Helix 主题（需要独立的 .toml 文件）。</string>
-    <string name="err_store_theme">无法保存主题文件。</string>
-    <string name="code_theme_imported">已导入代码主题。</string>
     <string name="font_imported">已导入字体“%1$s”。</string>
     <string name="err_import_font">无法导入该字体。</string>
     <string name="font_err_unavailable">字体不可用。</string>

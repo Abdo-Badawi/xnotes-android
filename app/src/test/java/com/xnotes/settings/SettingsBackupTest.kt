@@ -14,7 +14,7 @@ class SettingsBackupTest {
         browseRoot = "content://tree/mine",
         toolbarColorCount = 3,
         recentDocs = listOf(RecentDoc("content://a", "a", 1L)),
-        prefs = Preferences(fingerDraws = true, maxCacheResolution = 4096, codeThemePath = "/data/mine.toml"),
+        prefs = Preferences(fingerDraws = true, maxCacheResolution = 4096, lastCodeLanguage = "kotlin"),
     )
 
     @Test fun anExportLeavesThisDeviceBehind() {
@@ -26,6 +26,7 @@ class SettingsBackupTest {
         assertTrue(prefs.getBoolean("finger_draws"))
         assertFalse(prefs.has("max_cache_resolution"))
         assertFalse(prefs.has("code_theme_path"))
+        assertEquals("kotlin", prefs.getString("last_code_language"))
     }
 
     @Test fun anImportTakesWhatItCarriesAndKeepsTheRest() {
@@ -41,11 +42,11 @@ class SettingsBackupTest {
         assertEquals(9, next.toolbarColorCount)
         assertFalse(next.prefs.fingerDraws)
         assertEquals(Rgba(1, 2, 3, 255), next.prefs.pageColor)
-        // This device's own folder, recents, cache size and code theme stay.
+        // This device's own folder, recents, cache size and code language stay.
         assertEquals("content://tree/mine", next.browseRoot)
         assertEquals(1, next.recentDocs.size)
         assertEquals(4096, next.prefs.maxCacheResolution)
-        assertEquals("/data/mine.toml", next.prefs.codeThemePath)
+        assertEquals("kotlin", next.prefs.lastCodeLanguage)
         assertEquals(mine.toolbarLayout, next.toolbarLayout)
     }
 

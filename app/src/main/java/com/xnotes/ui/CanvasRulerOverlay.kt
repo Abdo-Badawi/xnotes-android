@@ -13,9 +13,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xnotes.canvas.Ruler
 import com.xnotes.canvas.RulerButton
 import com.xnotes.canvas.RulerMath
+import com.xnotes.canvas.GeometryGuide
+import com.xnotes.canvas.GeometryToolKind
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import kotlin.math.ceil
@@ -29,10 +32,13 @@ import kotlin.math.min
  */
 @Composable
 fun CanvasRulerOverlay(canvas: com.xnotes.ui.InfiniteEditor) {
-    // Read the revision so a move or turn repaints the overlay.
+    // Read the revisions so a move or turn repaints the overlay.
     @Suppress("UNUSED_VARIABLE")
-    val tick = canvas.rulerTick
-    if (!canvas.rulerVisible) return
+    val rulerTick = canvas.rulerTick
+    @Suppress("UNUSED_VARIABLE")
+    val geometryTick = canvas.geometryTick
+    val guides = listOf(canvas.compass, canvas.protractor, canvas.setSquare)
+    if (!canvas.rulerVisible && guides.none { it.visible }) return
     val ruler = canvas.ruler
     val palette = LocalPalette.current
     val dpi = canvas.document.dpi
@@ -47,6 +53,8 @@ fun CanvasRulerOverlay(canvas: com.xnotes.ui.InfiniteEditor) {
     labelPaint.textSize = 5f * density
 
     Canvas(Modifier.fillMaxSize()) {
+        for (guide in guides) if (guide.visible) drawGeometryGuide(guide, dpi, zoom, density, palette, labelPaint)
+        if (!canvas.rulerVisible) return@Canvas
         val vw = size.width.toDouble()
         val vh = size.height.toDouble()
         val d = ruler.direction()
@@ -174,6 +182,121 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawButtons(
             drawLine(dim, v, o + Offset(s, -s), 1.4f * density)
             drawArc(dim, 0f, 315f, false, v - Offset(s * 0.9f, s * 0.9f), androidx.compose.ui.geometry.Size(s * 1.8f, s * 1.8f), style = Stroke(1.4f * density))
         }
+    }
+}
+
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGeometryGuide(
+    guide: GeometryGuide,
+    dpi: Int,
+    zoom: Double,
+    density: Float,
+    palette: com.xnotes.ui.theme.Palette,
+    labelPaint: android.graphics.Paint,
+) {
+    val edge = palette.textDim.toComposeColor()
+    val accent = palette.accent.toComposeColor()
+    val ink = palette.text.toComposeColor()
+    val body = palette.panel.toComposeColor().copy(alpha = if (palette.isDark) 0.30f else 0.24f)
+    val edgeWidth = 1.4f * density
+    val d = guide.direction()
+    val n = guide.normal()
+    val r = guide.sizePx
+    val c = guide.center.offset()
+    when (guide.kind) {
+        GeometryToolKind.COMPASS -> {
+            drawCircle(body, r.toFloat(), c)
+            drawCircle(edge, r.toFloat(), c, style = Stroke(edgeWidth))
+            drawLine(accent, c, guide.radiusHandle().offset(), 1.2f * density)
+            val s = 8f * density
+            drawLine(edge, Offset(c.x - s, c.y), Offset(c.x + s, c.y), edgeWidth)
+            drawLine(edge, Offset(c.x, c.y - s), Offset(c.x, c.y + s), edgeWidth)
+        }
+        GeometryToolKind.PROTRACTOR -> {
+            val path = Path()
+            guide.protractorArc(56).forEachIndexed { i, p ->
+                if (i == 0) path.moveTo(p.x.toFloat(), p.y.toFloat()) else path.lineTo(p.x.toFloat(), p.y.toFloat())
+            }
+            path.lineTo(c.x, c.y)
+            path.close()
+            drawPath(path, body)
+            drawPath(path, edge, style = Stroke(edgeWidth))
+            drawLine(edge, (guide.center - d * r).offset(), (guide.center + d * r).offset(), edgeWidth)
+            val small = android.graphics.Paint(labelPaint)
+            for (deg in 0..180 step 5) {
+                val a = guide.angleRad + Math.PI + Math.PI * deg / 180.0
+                val dir = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat())
+                val outer = Offset(c.x + dir.x * r.toFloat(), c.y + dir.y * r.toFloat())
+                val len = if (deg % 10 == 0) 13f * density else 7f * density
+                drawLine(edge, outer, Offset(outer.x - dir.x * len, outer.y - dir.y * len), 1f * density)
+                if (deg % 30 == 0) {
+                    val at = Offset(c.x + dir.x * (r.toFloat() - 24f * density), c.y + dir.y * (r.toFloat() - 24f * density))
+                    drawIntoCanvas { canvas -> canvas.nativeCanvas.drawText(deg.toString(), at.x, at.y, small) }
+                }
+            }
+        }
+        GeometryToolKind.SET_SQUARE -> {
+            val corners = guide.setSquareCorners().map { it.offset() }
+            val path = Path().apply {
+                moveTo(corners[0].x, corners[0].y)
+                lineTo(corners[1].x, corners[1].y)
+                lineTo(corners[2].x, corners[2].y)
+                close()
+            }
+            drawPath(path, body)
+            drawPath(path, edge, style = Stroke(edgeWidth))
+            val cm = RulerMath.contentPxPerCm(dpi) * zoom
+            if (cm > 0.0) {
+                val step = if (cm < 6.0 * density) kotlin.math.ceil(6.0 * density / cm).toInt() else 1
+                for (leg in listOf(corners[1] - corners[0], corners[2] - corners[0])) {
+                    val len = kotlin.math.hypot(leg.x.toDouble(), leg.y.toDouble())
+                    if (len < 1e-6) continue
+                    val ux = (leg.x / len).toFloat()
+                    val uy = (leg.y / len).toFloat()
+                    var k = step
+                    while (k * cm <= len) {
+                        val px = corners[0].x + ux * (k * cm).toFloat()
+                        val py = corners[0].y + uy * (k * cm).toFloat()
+                        val major = k % (5 * step) == 0
+                        val tick = if (major) 10f * density else 5f * density
+                        drawLine(edge, Offset(px, py), Offset(px - uy * tick, py + ux * tick), 1f * density)
+                        k += step
+                    }
+                }
+            }
+        }
+        GeometryToolKind.RULER -> Unit
+    }
+    drawGuideHandle(guide.center, density, palette, centre = true)
+    drawGuideHandle(guide.radiusHandle(), density, palette, centre = false)
+    if (guide.hasRotateHandle()) drawGuideHandle(guide.rotateHandle(), density, palette, centre = false, rotate = true)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGuideHandle(
+    at: com.xnotes.core.geometry.Pt,
+    density: Float,
+    palette: com.xnotes.ui.theme.Palette,
+    centre: Boolean,
+    rotate: Boolean = false,
+) {
+    val o = at.offset()
+    val radius = 9f * density
+    val ink = palette.text.toComposeColor()
+    val dim = palette.textDim.toComposeColor()
+    drawCircle(palette.menuBg.toComposeColor().copy(alpha = 0.95f), radius, o)
+    drawCircle(ink, radius, o, style = Stroke(1.3f * density))
+    if (centre) {
+        val s = radius * 0.55f
+        drawLine(dim, Offset(o.x - s, o.y), Offset(o.x + s, o.y), 1.3f * density)
+        drawLine(dim, Offset(o.x, o.y - s), Offset(o.x, o.y + s), 1.3f * density)
+    } else if (rotate) {
+        val s = radius * 0.55f
+        drawArc(dim, 20f, 280f, false, Offset(o.x - s, o.y - s), androidx.compose.ui.geometry.Size(s * 2, s * 2), style = Stroke(1.3f * density))
+        val tip = Offset(o.x + s, o.y - s * 1.05f)
+        drawLine(dim, Offset(o.x + s * 0.55f, o.y - s * 0.55f), tip, 1.3f * density)
+        drawLine(dim, tip, Offset(o.x + s * 1.05f, o.y - s * 0.4f), 1.3f * density)
+    } else {
+        drawCircle(dim, radius * 0.36f, o)
     }
 }
 

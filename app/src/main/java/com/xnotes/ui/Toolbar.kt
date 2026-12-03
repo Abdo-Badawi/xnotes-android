@@ -132,6 +132,9 @@ fun Toolbar(
     // Subscribe to preference writes made by the Input Customization panel.
     @Suppress("UNUSED_VARIABLE")
     val prefsVersion = editor.prefsVersion
+    // And to guide changes, so the Geometry Tools button's active state follows them.
+    @Suppress("UNUSED_VARIABLE")
+    val geometryTick = editor.geometryTick
     var configForTool by remember { mutableStateOf<Tool?>(null) }
     var switcherIndex by remember { mutableStateOf<Int?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -179,10 +182,6 @@ fun Toolbar(
                 )
             }
         }
-        if (editor.preferences.inputCustomization.altColorEnabled) {
-            Separator()
-            AltSecondColorButton(editor)
-        }
     }
 
     if (renaming) {
@@ -204,7 +203,7 @@ fun Toolbar(
  * tap from the canvas instead of a trip through the settings panel.
  */
 @Composable
-private fun AltSecondColorButton(editor: Editor) {
+internal fun AltSecondColorButton(editor: Editor) {
     var open by remember { mutableStateOf(false) }
     val color = editor.preferences.inputCustomization.altColor
     val palette = LocalPalette.current
@@ -313,8 +312,11 @@ private fun ToolbarItemView(
 
         ToolbarItem.WAND ->
             ToolbarIcon(XnotesIcons.magicWand, stringResource(R.string.tool_wand), active = editor.wandEnabled) { editor.toggleWand() }
-        ToolbarItem.RULER ->
-            ToolbarIcon(XnotesIcons.ruler, stringResource(R.string.tool_ruler), active = editor.rulerVisible) { editor.toggleRuler() }
+        ToolbarItem.GEOMETRY_TOOLS ->
+            GeometryToolsButton(
+                active = { editor.geometryVisible(it) },
+                onToggle = { editor.toggleGeometryTool(it) },
+            )
 
         ToolbarItem.IMAGE -> NoteInsertMenu(editor, onInsertImage, onTakePhoto, onAddStickers, onInsertAudio, onRecordAudio)
 
@@ -384,6 +386,8 @@ private fun ToolbarItemView(
                 if (switcherIndex == i) ColorSwitcherPopup(editor, i) { setSwitcherIndex(null) }
             }
         }
+        ToolbarItem.SECOND_COLOR ->
+            if (editor.preferences.inputCustomization.altColorEnabled) AltSecondColorButton(editor)
     }
 }
 

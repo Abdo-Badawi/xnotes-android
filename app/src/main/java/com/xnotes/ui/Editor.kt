@@ -266,6 +266,9 @@ private const val NOTE_PEEK_GAP_DP = 10.0
 /** How far in from the view's edges a markup's note window opens, at least. */
 private const val NOTE_PEEK_MARGIN_DP = 8.0
 
+/** Language new code blocks use until the format bar records another. */
+private const val DEFAULT_CODE_LANGUAGE = "cpp"
+
 /** The one thread every pane's search scans on, at background priority. */
 private val searchWorker: java.util.concurrent.Executor by lazy {
     java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -428,14 +431,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private val highlighter: com.xnotes.core.text.CodeHighlighter? =
         treeSitter.takeIf { com.xnotes.platform.TreeSitterNative.loaded }
 
-    /** A user-imported Helix code theme (parsed once); null = the built-in dark/light pair. */
-    private var customCodeTheme: com.xnotes.core.text.HighlightTheme? =
-        settings.prefs.codeThemePath?.let { path ->
-            runCatching { com.xnotes.format.HelixTheme.parse(java.io.File(path).readText()) }.getOrNull()
-        }
-
-    private fun activeCodeTheme(): com.xnotes.core.text.HighlightTheme = customCodeTheme
-        ?: if (resolvedAppearance(settings.prefs) != "light") {
+    /** The built-in dark/light pair that colours code blocks. */
+    private fun activeCodeTheme(): com.xnotes.core.text.HighlightTheme =
+        if (resolvedAppearance(settings.prefs) != "light") {
             com.xnotes.core.text.HighlightTheme.DARK
         } else {
             com.xnotes.core.text.HighlightTheme.LIGHT
@@ -660,6 +658,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var viewSettings by mutableStateOf(settings.viewDefaults)
         private set
     var rulerVisible by mutableStateOf(false)
+
+    /** Bumped when the Geometry Tools menu changes a guide, so the menu and bar repaint. */
+    var geometryTick by mutableStateOf(0)
         private set
     var wandEnabled by mutableStateOf(false)
         private set
@@ -1505,7 +1506,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun pasteAsCodeAtCaret() {
         if (!flowText.active) return
         val text = clipboardText() ?: return
-        val lang = settings.prefs.defaultCodeLanguage.takeIf { it != "plain" } ?: ""
+        val lang = DEFAULT_CODE_LANGUAGE
         val style = CharStyle(sizePt = flowCaretStyle().sizePt)
         insertFlowParagraphs(
             text.split('\n').map { line ->
@@ -3224,6 +3225,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val snap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { session.load() }
         if (snap != null) {
             state.document = snap.document
+            state.clearPendingCommits()
             rebuildPdfSource()
             adoptOpenPdf(snap.document) // track the restored note's temp PDF for later cleanup
             history.clear()
@@ -6528,6 +6530,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         controller.resetGestureState() // drop the outgoing note's fling/elastic so it can't bleed in
         clearPageSelection()
         state.document = doc
+        state.clearPendingCommits()
         rebuildPdfSource()
         adoptOpenPdf(doc) // outgoing note's PDF source is now closed; delete its temp file
         history.clear()
@@ -6877,6 +6880,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun toggleRuler() {
         controller.toggleRuler()
         rulerVisible = controller.rulerVisible()
+        geometryTick++
+    }
+
+    fun geometryVisible(kind: com.xnotes.canvas.GeometryToolKind): Boolean = controller.geometryVisible(kind)
+
+    fun toggleGeometryTool(kind: com.xnotes.canvas.GeometryToolKind) {
+        controller.toggleGeometryTool(kind)
+        rulerVisible = controller.rulerVisible()
+        geometryTick++
     }
 
     fun toggleWand() {
@@ -8243,7 +8255,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Language token ("plain" or a tree-sitter id) the code toggle arms next. */
     fun lastCodeLanguage(): String =
-        settings.prefs.lastCodeLanguage.ifEmpty { settings.prefs.defaultCodeLanguage }
+        settings.prefs.lastCodeLanguage.ifEmpty { DEFAULT_CODE_LANGUAGE }
 
     /** Tokens the language menu offers: plain plus every highlightable language. */
     fun codeLanguageChoices(): List<String> =
@@ -8506,34 +8518,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     fun scmLanguages(): List<String> = com.xnotes.platform.TreeSitterHighlighter.SUPPORTED.sorted()
 
-    val hasCustomCodeTheme: Boolean get() = customCodeTheme != null
-
-    /** Adopt a Helix theme file for code colours; reports via [message]. */
-    fun importCodeTheme(bytes: ByteArray, sourceName: String? = null) {
-        val parsed = com.xnotes.format.HelixTheme.parse(String(bytes, Charsets.UTF_8))
-        if (parsed == null) {
-            message = appContext.getString(R.string.err_helix_theme)
-            return
-        }
-        val file = java.io.File(java.io.File(appContext.filesDir, "theme").apply { mkdirs() }, "code.toml")
-        runCatching { file.writeBytes(bytes) }.onFailure {
-            message = appContext.getString(R.string.err_store_theme)
-            return
-        }
-        customCodeTheme = parsed
-        applyPreferences(settings.prefs.copy(codeThemePath = file.path, codeThemeName = sourceName))
-        retheme()
-        message = appContext.getString(R.string.code_theme_imported)
-    }
-
     // --- settings backup: how the app is set up, as one zip to carry to another device ---
 
     /** A settings backup as read, waiting for the go-ahead to replace the settings with it. */
     class SettingsBackup internal constructor(
         internal val settings: org.json.JSONObject,
         internal val fonts: List<Pair<String, ByteArray>>,
-        internal val codeTheme: Pair<String?, ByteArray>?,
-        internal val keepsBuiltInCodeTheme: Boolean,
     )
 
     /**
@@ -8543,13 +8533,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     fun exportSettings(out: OutputStream) {
         val json = com.xnotes.settings.SettingsBackup.portable(settings.toJson())
-        val theme = settings.prefs.codeThemePath?.let { java.io.File(it) }?.takeIf { it.isFile }
         val root = org.json.JSONObject()
             .put("format", com.xnotes.settings.SettingsBackup.FORMAT)
             .put("version", com.xnotes.settings.SettingsBackup.VERSION)
             .put("settings", json)
-            .put("code_theme", theme != null)
-            .apply { if (theme != null) settings.prefs.codeThemeName?.let { put("code_theme_name", it) } }
         java.util.zip.ZipOutputStream(out).use { zip ->
             zip.putNextEntry(java.util.zip.ZipEntry("settings.json"))
             zip.write(root.toString(2).toByteArray(Charsets.UTF_8))
@@ -8559,11 +8546,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 font.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
             }
-            if (theme != null) {
-                zip.putNextEntry(java.util.zip.ZipEntry("code-theme.toml"))
-                theme.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
         }
     }
 
@@ -8571,25 +8553,23 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun readSettingsBackup(input: InputStream): SettingsBackup? = runCatching {
         var root: org.json.JSONObject? = null
         val fonts = ArrayList<Pair<String, ByteArray>>()
-        var theme: ByteArray? = null
         java.util.zip.ZipInputStream(input).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
                 val name = entry.name
-                val wanted = name == "settings.json" || name == "code-theme.toml" ||
+                val wanted = name == "settings.json" ||
                     (name.startsWith("fonts/") && name.count { it == '/' } == 1 && name.length > 6)
                 if (!wanted || entry.isDirectory) continue
                 val bytes = readAtMost(zis, SETTINGS_ENTRY_MAX) ?: return@runCatching null
                 when {
                     name == "settings.json" -> root = org.json.JSONObject(bytes.toString(Charsets.UTF_8))
-                    name == "code-theme.toml" -> theme = bytes
                     else -> fonts += name.removePrefix("fonts/") to bytes
                 }
             }
         }
         val r = root?.takeIf { it.optString("format") == com.xnotes.settings.SettingsBackup.FORMAT } ?: return@runCatching null
         val json = r.optJSONObject("settings") ?: return@runCatching null
-        SettingsBackup(json, fonts, theme?.let { r.optString("code_theme_name").ifEmpty { null } to it }, !r.optBoolean("code_theme", true))
+        SettingsBackup(json, fonts)
     }.getOrNull()
 
     /** Up to [max] bytes of the zip entry [zis] stands at, or null when it holds more. */
@@ -8636,22 +8616,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         for ((name, bytes) in backup.fonts) com.xnotes.platform.FontCatalog.importFont(appContext, bytes, name)
         fontsChanged()
-        backup.codeTheme?.let { (name, bytes) -> importCodeTheme(bytes, name) } ?: run { if (backup.keepsBuiltInCodeTheme) resetCodeTheme() }
         message = appContext.getString(R.string.settings_imported)
-    }
-
-    /** Back to the built-in dark/light code colours. */
-    fun resetCodeTheme() {
-        settings.prefs.codeThemePath?.let { runCatching { java.io.File(it).delete() } }
-        customCodeTheme = null
-        applyPreferences(settings.prefs.copy(codeThemePath = null, codeThemeName = null))
-        retheme()
-    }
-
-    /** Colours changed, classification didn't: republish so frames rebuild with the new theme. */
-    private fun retheme() {
-        republishFlow(invalidate = true)
-        onRender()
     }
 
     // --- user fonts (Preferences imports .ttf/.otf; notes reference them by name) ---
@@ -9310,6 +9275,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         flushAutosave()
         autosaveUri = null
         state.document = blankDocument().also { stampNewNoteDefaults(it) }
+        state.clearPendingCommits()
         rebuildPdfSource() // close the outgoing note's PDF source (a blank note has none)
         adoptOpenPdf(state.document) // and reclaim its temp PDF file now it's released
         history.clear()

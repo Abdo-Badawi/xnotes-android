@@ -2,9 +2,11 @@ package com.xnotes.settings
 
 import com.xnotes.core.model.Orientation
 import com.xnotes.core.model.PageSize
+import com.xnotes.core.model.PageTemplates
 import com.xnotes.core.model.Rgba
 import com.xnotes.core.tools.InkPalette
 import com.xnotes.core.tools.Tool
+import com.xnotes.core.tools.ToolDefaults
 import com.xnotes.core.tools.ToolbarLayout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -89,6 +91,30 @@ class SettingsTest {
         val back = Settings.fromJson(s.toJson())
         assertEquals(100, back.viewDefaults.invert)
         assertTrue(back.viewDefaults.keepImages)
+    }
+
+    @Test fun freshInstallUsesTheProductDefaults() {
+        val s = Settings.fromJson(JSONObject())
+        assertTrue("scrollbar on", s.viewDefaults.scrollbar)
+        assertEquals(Rgba(255, 255, 255, 255), s.prefs.pageColor)
+        assertEquals(PageTemplates.NONE, s.newNoteStyle.template ?: PageTemplates.NONE)
+        assertTrue("the magic pen starts in Neon", s.configFor(Tool.PEN).neon)
+    }
+
+    @Test fun anUpgradeWithoutToolConfigsKeepsTheOrdinaryPen() {
+        val old = JSONObject().put("start_on_home", true)
+        val upgraded = Settings.fromJson(old)
+        assertFalse(upgraded.configFor(Tool.PEN).neon)
+        assertFalse("a pre-View-menu file keeps its scrollbar off", upgraded.viewDefaults.scrollbar)
+    }
+
+    @Test fun upgradesKeepAStoredOffScrollbarAndAnExplicitThemePaper() {
+        val stored = JSONObject()
+            .put("view_defaults", JSONObject().put("scrollbar", false))
+            .put("prefs", JSONObject().put("page_color", JSONObject.NULL))
+        val s = Settings.fromJson(stored)
+        assertFalse(s.viewDefaults.scrollbar)
+        assertNull(s.prefs.pageColor)
     }
 
     @Test fun roundTripPreservesValues() {
@@ -344,8 +370,8 @@ class SettingsTest {
         assertEquals(s, s.withSwatch(SwatchRole.PAPER, SwatchRole.COUNT, Rgba(1, 1, 1)))
     }
 
-    @Test fun pageColorNullByDefault() {
-        assertNull(Settings.fromJson(JSONObject()).prefs.pageColor)
+    @Test fun pageColorIsWhiteByDefault() {
+        assertEquals(Rgba(255, 255, 255, 255), Settings.fromJson(JSONObject()).prefs.pageColor)
     }
 
     @Test fun newNoteStyleEmptyByDefaultAndUnwritten() {
