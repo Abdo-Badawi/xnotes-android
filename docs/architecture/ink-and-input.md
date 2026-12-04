@@ -38,7 +38,10 @@ can:
 1. **Provisional draw** a one-finger stroke immediately while the contact size settles.
 2. Buffer events exactly until a signature matches.
 3. Rewrite classified finger pointers into synthetic `STYLUS`/`ERASER` tool types through
-   `InputTouchRewriter.rewrite`, preserving historical samples with `MotionEvent.addBatch`.
+   `InputTouchRewriter.rewrite`, preserving historical samples with `MotionEvent.addBatch`. The
+   rebuilt event is seeded with the oldest historical sample, then fed newer samples in ascending
+   order with the original current sample last, because `addBatch` promotes the previous current
+   sample into history. Pointer-transition actions are built from the current sample only.
 4. On a provisional mismatch, cancel the provisional stream and replay the held events with the
    actually classified function (`resolveProvisional`).
 

@@ -161,32 +161,51 @@ class InputTouchRewriter {
                 p[i].toolType = desiredToolType(latch.functionFor(event.getPointerId(i)))
             }
         }
-        // obtain() copies the arrays into the event it returns, so the scratch arrays can be
-        // refilled by the next call (and the historical batch below) without touching this one.
-        val out = MotionEvent.obtain(
-            event.downTime, event.eventTime, event.action, n,
-            p, c, event.metaState, event.buttonState,
-            event.xPrecision, event.yPrecision, event.deviceId, event.edgeFlags,
-            event.source, event.flags,
-        )
-        // MotionEvent.obtain(...) starts with no history; replay every batched sample so ink keeps
-        // its full resolution instead of being resampled into chords.
         val b = if (n <= batchCoords.size) batchCoords else Array(n) { MotionEvent.PointerCoords() }
-        for (h in 0 until event.historySize) {
-            for (i in 0 until n) {
-                val hc = b[i]
-                hc.x = event.getHistoricalX(i, h)
-                hc.y = event.getHistoricalY(i, h)
-                hc.pressure = event.getHistoricalPressure(i, h)
-                hc.size = event.getHistoricalSize(i, h)
-                hc.touchMajor = event.getHistoricalTouchMajor(i, h)
-                hc.touchMinor = event.getHistoricalTouchMinor(i, h)
-                hc.toolMajor = event.getHistoricalToolMajor(i, h)
-                hc.toolMinor = event.getHistoricalToolMinor(i, h)
-                hc.orientation = event.getHistoricalOrientation(i, h)
+        // addBatch() moves the event's current sample into history and makes the supplied sample
+        // the new current one. Seed the rebuild with the oldest sample, then add the remaining
+        // historical samples oldest-to-newest, and finally the original current sample. Seeding
+        // with the current sample first would leave the points in the reverse order.
+        val move = event.actionMasked == MotionEvent.ACTION_MOVE ||
+            event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
+        var out: MotionEvent? = null
+        MotionSampleOrder.forEach(
+            historySize = event.historySize,
+            allowHistory = move,
+            historicalTime = { h -> event.getHistoricalEventTime(h) },
+            currentTime = event.eventTime,
+        ) { source, eventTime ->
+            val sample = if (source == MotionSampleOrder.CURRENT) {
+                c
+            } else {
+                // obtain() and addBatch() copy the arrays, so the scratch can be refilled for the
+                // next sample without touching the event just built.
+                for (i in 0 until n) {
+                    val hc = b[i]
+                    hc.x = event.getHistoricalX(i, source)
+                    hc.y = event.getHistoricalY(i, source)
+                    hc.pressure = event.getHistoricalPressure(i, source)
+                    hc.size = event.getHistoricalSize(i, source)
+                    hc.touchMajor = event.getHistoricalTouchMajor(i, source)
+                    hc.touchMinor = event.getHistoricalTouchMinor(i, source)
+                    hc.toolMajor = event.getHistoricalToolMajor(i, source)
+                    hc.toolMinor = event.getHistoricalToolMinor(i, source)
+                    hc.orientation = event.getHistoricalOrientation(i, source)
+                }
+                b
             }
-            out.addBatch(event.getHistoricalEventTime(h), b, event.metaState)
+            val existing = out
+            if (existing == null) {
+                out = MotionEvent.obtain(
+                    event.downTime, eventTime, event.action, n,
+                    p, sample, event.metaState, event.buttonState,
+                    event.xPrecision, event.yPrecision, event.deviceId, event.edgeFlags,
+                    event.source, event.flags,
+                )
+            } else {
+                existing.addBatch(eventTime, sample, event.metaState)
+            }
         }
-        return out
+        return checkNotNull(out) // forEach always emits the current sample
     }
 }
