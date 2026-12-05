@@ -41,6 +41,18 @@ prefs, view_defaults, finger_draw_auto_checked
 `Preferences` (`settings/Preferences.kt`) is nested under `prefs`. It carries UI/appearance,
 page/new-note defaults, input customization, tool-button mappings, zoom limits, cache size,
 front-buffer switch, explorer/sidebar settings, markdown/slash input, trash and PDF export flags.
+The **UI** for the Input and Fonts preference groups has been removed, but their settings keys and
+runtime behaviour remain; Input Customization's own panel is still reachable from the toolbar.
+The Preferences pane uses a two-pane layout (category rail + section scroll) where every section is
+a soft-cornered card, with switch rows, segmented controls and value sliders. The backstage sidebar,
+collapsed rail and drawer are narrower and use the same soft-cornered card surface as the section
+boxes. The app resolves English resources and LTR layout
+regardless of the device locale (Arabic or any other language), and the Chinese translation resource
+folder has been removed.
+
+Out-of-box defaults now include: a **floating compact toolbar** at 70% full/short scale, **two**
+toolbar colours, **landscape** new-page orientation, **front buffering disabled**, a plain pen
+(neon is reserved for disappearing ink), and **no pattern** on a new infinite canvas.
 The exact keys are the `put("...")` names in `Preferences.toJson()` / `fromJson()`; examples:
 
 - `page_color`, `default_template`, `default_page_size`, `new_note_name_template`
@@ -54,7 +66,8 @@ The exact keys are the `put("...")` names in `Preferences.toJson()` / `fromJson(
 `pressure_enabled`, `pressure_min_factor`, `direction_strength`, `rgba`, `neon`,
 `neon_strength`, `dash_length`, `dash_gap`, `erase_mode`, `markup_mode`, `tape_mode`,
 `stabilize*`, etc. New fields must be appended **after `rgba`** to keep the positional
-constructor stable.
+constructor stable. Older saved pen configs normalise `pressure_min_factor` to `1.0`
+(sensitivity 0); neon's factory intensity is `0.8`.
 
 `ViewSettings` is nested under `view_defaults`; per-note `ViewOverrides` are stored in
 `ViewStateStore` and `SessionStore` sidecars. Keys: `mode`, `verticalScroll`, `freeMovement`,

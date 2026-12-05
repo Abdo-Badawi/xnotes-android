@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -99,18 +101,14 @@ internal fun MaterialColourPicker(prefs: Preferences, update: (Preferences) -> U
                 val name = selected?.name ?: R.string.material_custom
                 Text(stringResource(name), color = palette.textDim.toComposeColor(), fontSize = 12.sp)
             }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val columns = when { maxWidth >= 480.dp -> 4; maxWidth >= 360.dp -> 3; else -> 2 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.chunked(columns).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            row.forEach { preset ->
-                                PresetChoice(preset, preset == selected, coloured, Modifier.weight(1f)) {
-                                    update(prefs.copy(materialDualSeed = preset.accent, materialSurfaceSeed = requireNotNull(preset.surface)))
-                                }
-                            }
-                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                presets.forEach { preset ->
+                    PresetChoice(preset, preset == selected, coloured) {
+                        update(prefs.copy(materialDualSeed = preset.accent, materialSurfaceSeed = requireNotNull(preset.surface)))
                     }
                 }
             }
@@ -170,26 +168,24 @@ private fun SingleColourChoice(preset: ColourPreset, selected: Boolean, enabled:
 }
 
 @Composable
-private fun PresetChoice(preset: ColourPreset, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun PresetChoice(preset: ColourPreset, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    val shape = MaterialTheme.shapes.small
-    val foreground = if (selected) palette.selectionForeground else palette.text
-    Column(
-        modifier.alpha(if (enabled) 1f else 0.4f).clip(shape)
-            .background((if (selected) palette.selectionBackground else palette.surface).toComposeColor())
-            .border(1.dp, (if (selected) palette.accent else palette.border).toComposeColor(), shape)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 48.dp).padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().height(16.dp).clip(MaterialTheme.shapes.extraSmall), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box(Modifier.weight(1f).height(16.dp).background(preset.accent.toComposeColor()))
-            preset.surface?.let { Box(Modifier.weight(1f).height(16.dp).background(it.toComposeColor())) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(preset.name), color = foreground.toComposeColor(), fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (selected) Icon(XnotesIcons.check, null, tint = foreground.toComposeColor(), modifier = Modifier.size(14.dp))
+    val name = stringResource(preset.name)
+    val ring = if (selected) palette.accent.toComposeColor() else palette.border.toComposeColor()
+    Tooltip(name) {
+        Box(
+            Modifier.size(30.dp).alpha(if (enabled) 1f else 0.4f)
+                .clip(CircleShape)
+                .border(if (selected) 2.dp else 1.dp, ring, CircleShape)
+                .padding(3.dp)
+                .semantics { contentDescription = name }
+                .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(Modifier.fillMaxSize().clip(CircleShape)) {
+                Box(Modifier.weight(1f).fillMaxSize().background(preset.accent.toComposeColor()))
+                preset.surface?.let { Box(Modifier.weight(1f).fillMaxSize().background(it.toComposeColor())) }
+            }
         }
     }
 }

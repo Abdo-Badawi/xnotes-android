@@ -71,7 +71,7 @@ body { position: fixed; inset: 0; }
   min-height: 19px;
   padding: 3px 8px 1px;
   border-bottom: 1px solid rgba(23, 33, 15, .22);
-  font-size: 10px;
+  font-size: clamp(8px, 1.8vmin, 10px);
   font-weight: 700;
   letter-spacing: .04em;
   line-height: 1;
@@ -93,7 +93,7 @@ body { position: fixed; inset: 0; }
   display: flex;
   flex-direction: column;
   min-height: 0;
-  font-size: calc(16px * var(--zoom));
+  font-size: calc(clamp(12px, 3.4vmin, 17px) * var(--zoom));
 }
 
 .input {
@@ -249,7 +249,8 @@ body { position: fixed; inset: 0; }
   justify-content: space-between;
   align-items: flex-end;
   height: 18px;
-  font-size: clamp(9.5px, 2.75vw, 12.5px);
+  height: clamp(14px, 2.8vmin, 18px);
+  font-size: clamp(8px, 2.45vmin, 12.5px);
   line-height: 1;
   font-weight: 700;
   gap: 3px;
@@ -274,7 +275,8 @@ body { position: fixed; inset: 0; }
   color: var(--key-text);
   background: var(--key);
   box-shadow: 0 2px 0 #0d0e10, inset 0 1px 0 rgba(255, 255, 255, .09);
-  font: 700 clamp(15px, 4.6vw, 21px)/1 var(--font-ui);
+  font: 700 clamp(13px, 4.2vmin, 21px)/1 var(--font-ui);
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -283,15 +285,16 @@ body { position: fixed; inset: 0; }
   cursor: pointer;
   transition: opacity .12s, transform .04s, filter .04s;
   white-space: nowrap;
+  text-overflow: clip;
 }
 .k:focus-visible { outline: 2px solid #86acd8; outline-offset: 2px; }
 .k sup { font-size: .6em; position: relative; top: -.55em; line-height: 0; margin-left: 1px; }
 .k sub { font-size: .6em; position: relative; top: .3em; line-height: 0; }
-.k.sm { font-size: clamp(12px, 3.7vw, 16px); letter-spacing: .02em; }
-.k.num { font-size: clamp(22px, 7vw, 30px); font-weight: 600; }
-.k.op { font-size: clamp(24px, 7.4vw, 32px); font-weight: 500; }
-.k.red { background: var(--red); border-color: #8f3030; font-size: clamp(18px, 5.6vw, 24px); }
-.k.green { background: var(--green); border-color: #3d693d; font-size: clamp(26px, 8vw, 34px); }
+.k.sm { font-size: clamp(10px, 3.4vmin, 16px); letter-spacing: .02em; }
+.k.num { font-size: clamp(18px, 6.4vmin, 30px); font-weight: 600; }
+.k.op { font-size: clamp(20px, 6.8vmin, 32px); font-weight: 500; }
+.k.red { background: var(--red); border-color: #8f3030; font-size: clamp(15px, 5.2vmin, 24px); }
+.k.green { background: var(--green); border-color: #3d693d; font-size: clamp(22px, 7.2vmin, 34px); }
 .k.shiftk { color: var(--shift); }
 .k.alphak { color: var(--alpha); }
 .k.modek { color: #a8c8e6; }
@@ -336,7 +339,7 @@ body { position: fixed; inset: 0; }
   justify-content: center;
 }
 .dpad button:focus-visible { outline: 2px solid #86acd8; outline-offset: -3px; }
-.dpad button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.dpad button svg { width: clamp(14px, 3.4vmin, 18px); height: clamp(14px, 3.4vmin, 18px); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .dpad button.down, .dpad button:active { background: rgba(255, 255, 255, .1); }
 .dpad .up { left: 25%; right: 25%; top: 0; height: 33%; }
 .dpad .dn { left: 25%; right: 25%; bottom: 0; height: 33%; }

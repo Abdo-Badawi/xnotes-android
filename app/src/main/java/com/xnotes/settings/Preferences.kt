@@ -31,7 +31,7 @@ data class Preferences(
     val defaultPageSize: PageSize = PageSize.A4,
     /** Filename template for new notes; see [com.xnotes.core.util.NameTemplate]. */
     val newNoteNameTemplate: String = NameTemplate.DEFAULT,
-    val defaultPageOrientation: Orientation = Orientation.PORTRAIT,
+    val defaultPageOrientation: Orientation = Orientation.LANDSCAPE,
     /** Width of a [PageSize.CUSTOM] page, in millimetres. Ignored by every named size. */
     val customPageWidthMm: Double = 210.0,
     /** Height of a [PageSize.CUSTOM] page, in millimetres. Ignored by every named size. */
@@ -82,7 +82,7 @@ data class Preferences(
     /** Long-edge cap (px) for the on-screen page cache; higher holds more of the page ready at deep zoom. */
     val maxCacheResolution: Int = 2048,
     /** Whether wet ink keeps off the front buffer, so every stroke takes the ordinary canvas path. */
-    val disableFrontBuffering: Boolean = false,
+    val disableFrontBuffering: Boolean = true,
     /** Open in fullscreen; null ⇒ auto (on unless the display has a camera cutout). */
     val startFullscreen: Boolean? = null,
     /** Language the format bar's code toggle last applied; "" until a language is picked. */
@@ -174,13 +174,13 @@ data class Preferences(
             }
             if (cornerStyle != CornerStyle.ROUNDED) put("corner_style", cornerStyle.id)
             if (toolbarLook.position != ToolbarPosition.TOP) put("toolbar_position", toolbarLook.position.id)
-            if (toolbarLook.size != ToolbarSize.REGULAR) put("toolbar_size", toolbarLook.size.id)
-            if (toolbarLook.floating) put("toolbar_floating", true)
+            if (toolbarLook.size != ToolbarSize.COMPACT) put("toolbar_size", toolbarLook.size.id)
+            if (!toolbarLook.floating) put("toolbar_floating", false)
             if (toolbarLook.state != ToolbarState.COLLAPSED) put("toolbar_state", toolbarLook.state.id)
             if (toolbarLook.anchorX != 0.5f) put("toolbar_anchor_x", toolbarLook.anchorX.toDouble())
             if (toolbarLook.anchorY != 0.9f) put("toolbar_anchor_y", toolbarLook.anchorY.toDouble())
-            if (toolbarLook.shortScale != 1f) put("toolbar_short_scale", toolbarLook.shortScale.toDouble())
-            if (toolbarLook.fullScale != 1f) put("toolbar_full_scale", toolbarLook.fullScale.toDouble())
+            if (toolbarLook.shortScale != 0.7f) put("toolbar_short_scale", toolbarLook.shortScale.toDouble())
+            if (toolbarLook.fullScale != 0.7f) put("toolbar_full_scale", toolbarLook.fullScale.toDouble())
             startFullscreen?.let { put("start_fullscreen", it) }
             lastCodeLanguage.takeIf { it.isNotEmpty() }?.let { put("last_code_language", it) }
             put("markdown_input", markdownInput)
@@ -256,14 +256,14 @@ data class Preferences(
                 cornerStyle = CornerStyle.fromId(o.optString("corner_style")),
                 toolbarLook = ToolbarLook(
                     position = ToolbarPosition.fromId(o.optString("toolbar_position")),
-                    size = ToolbarSize.fromId(o.optString("toolbar_size")),
-                    floating = o.optBoolean("toolbar_floating", false),
+                    size = ToolbarSize.entries.firstOrNull { it.id == o.optString("toolbar_size") } ?: ToolbarSize.COMPACT,
+                    floating = o.optBoolean("toolbar_floating", true),
                     state = ToolbarState.fromId(o.optString("toolbar_state")),
                     anchorX = o.optDouble("toolbar_anchor_x", 0.5).toFloat().coerceIn(0f, 1f),
                     anchorY = o.optDouble("toolbar_anchor_y", 0.9).toFloat().coerceIn(0f, 1f),
-                    shortScale = o.optDouble("toolbar_short_scale", 1.0).toFloat()
+                    shortScale = o.optDouble("toolbar_short_scale", 0.7).toFloat()
                         .coerceIn(ToolbarLook.MIN_SCALE, ToolbarLook.MAX_SCALE),
-                    fullScale = o.optDouble("toolbar_full_scale", 1.0).toFloat()
+                    fullScale = o.optDouble("toolbar_full_scale", 0.7).toFloat()
                         .coerceIn(ToolbarLook.MIN_SCALE, ToolbarLook.MAX_SCALE),
                 ),
                 hideWindowDecoration = o.optBoolean("hide_window_decoration", false),
@@ -273,7 +273,7 @@ data class Preferences(
                 defaultPageSize = PageSize.fromName(o.optString("default_page_size", "A4")),
                 newNoteNameTemplate = o.optString("new_note_name_template", NameTemplate.DEFAULT)
                     .ifBlank { NameTemplate.DEFAULT },
-                defaultPageOrientation = Orientation.fromName(o.optString("default_page_orientation", "portrait")),
+                defaultPageOrientation = Orientation.fromName(o.optString("default_page_orientation", "landscape")),
                 customPageWidthMm = o.optDouble("custom_page_width_mm", 210.0)
                     .coerceIn(PageSize.CUSTOM_MIN_MM, PageSize.CUSTOM_MAX_MM),
                 customPageHeightMm = o.optDouble("custom_page_height_mm", 297.0)
@@ -300,7 +300,7 @@ data class Preferences(
                 canvasMinZoomPercent = o.optInt("canvas_min_zoom_percent", 2).coerceIn(1, 100),
                 canvasMaxZoomPercent = o.optInt("canvas_max_zoom_percent", 6400).coerceIn(200, 100000),
                 maxCacheResolution = o.optInt("max_cache_resolution", 2048).coerceIn(1024, 4096),
-                disableFrontBuffering = o.optBoolean("disable_front_buffering", false),
+                disableFrontBuffering = o.optBoolean("disable_front_buffering", true),
                 startFullscreen = if (o.has("start_fullscreen")) o.getBoolean("start_fullscreen") else null,
                 lastCodeLanguage = o.optString("last_code_language").lowercase().trim(),
                 markdownInput = o.optBoolean("markdown_input", true),

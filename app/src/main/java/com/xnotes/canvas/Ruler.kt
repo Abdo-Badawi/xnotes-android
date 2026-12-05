@@ -8,7 +8,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Which on-ruler control a tap landed on. */
-enum class RulerButton { LOCK_POS, LOCK_ANGLE }
+enum class RulerButton { LOCK_POS, LOCK_ANGLE, CLOSE }
 
 /**
  * The on-screen straightedge: an **infinite band** fixed in screen space. It spans
@@ -69,7 +69,7 @@ class Ruler {
     /** Centres of the control buttons, in order, straddling [center] along the centre line. */
     fun buttonCenters(): List<Pair<RulerButton, Pt>> {
         val step = buttonRadiusPx() * 2.6
-        val order = listOf(RulerButton.LOCK_POS, RulerButton.LOCK_ANGLE)
+        val order = listOf(RulerButton.LOCK_POS, RulerButton.LOCK_ANGLE, RulerButton.CLOSE)
         val mid = (order.size - 1) / 2.0
         val d = direction()
         return order.mapIndexed { i, b -> b to (center + d * ((i - mid) * step)) }

@@ -21,7 +21,7 @@ class SettingsTest {
         val s = Settings.fromJson(JSONObject())
         assertEquals(InkPalette.dark, s.toolbarColorsDark)
         assertEquals(InkPalette.light, s.toolbarColorsLight)
-        assertEquals(5, s.toolbarColorCount)
+        assertEquals(2, s.toolbarColorCount)
         assertEquals(0, s.activeColor)
         assertEquals(1.0, s.renderScale, 1e-9)
         assertFalse(s.sidebarVisible)
@@ -30,9 +30,12 @@ class SettingsTest {
         assertEquals(com.xnotes.canvas.ViewSettings(), s.viewDefaults)
     }
 
-    @Test fun floatingToolbarDefaultsToCollapsed() {
+    @Test fun floatingToolbarDefaultsToCompact70() {
         val look = Preferences().toolbarLook
-        assertFalse(look.floating)
+        assertTrue(look.floating)
+        assertEquals(ToolbarSize.COMPACT, look.size)
+        assertEquals(0.7f, look.shortScale, 0f)
+        assertEquals(0.7f, look.fullScale, 0f)
         assertEquals(ToolbarState.COLLAPSED, look.state)
         assertEquals(0.5f, look.anchorX, 0f)
         assertEquals(0.9f, look.anchorY, 0f)
@@ -98,7 +101,7 @@ class SettingsTest {
         assertTrue("scrollbar on", s.viewDefaults.scrollbar)
         assertEquals(Rgba(255, 255, 255, 255), s.prefs.pageColor)
         assertEquals(PageTemplates.NONE, s.newNoteStyle.template ?: PageTemplates.NONE)
-        assertTrue("the magic pen starts in Neon", s.configFor(Tool.PEN).neon)
+        assertFalse("the pen starts plain; disappearing ink forces Neon", s.configFor(Tool.PEN).neon)
     }
 
     @Test fun anUpgradeWithoutToolConfigsKeepsTheOrdinaryPen() {
@@ -226,7 +229,7 @@ class SettingsTest {
 
     @Test fun frontBufferingIsOnUntilItIsTurnedOff() {
         // Settings written before the switch existed, which is every install that has one.
-        assertFalse(Settings.fromJson(JSONObject()).prefs.disableFrontBuffering)
+        assertTrue(Settings.fromJson(JSONObject()).prefs.disableFrontBuffering)
         val back = Settings.fromJson(Settings(prefs = Preferences(disableFrontBuffering = true)).toJson()).prefs
         assertTrue(back.disableFrontBuffering)
     }
@@ -321,8 +324,8 @@ class SettingsTest {
         assertEquals(InkPalette.dark.size, InkPalette.light.size)
     }
 
-    @Test fun toolbarColorCountDefaultsToFive() {
-        assertEquals(5, Settings.fromJson(JSONObject()).toolbarColorCount)
+    @Test fun toolbarColorCountDefaultsToTwo() {
+        assertEquals(2, Settings.fromJson(JSONObject()).toolbarColorCount)
     }
 
     @Test fun toolbarColorCountRoundTripsAndClamps() {

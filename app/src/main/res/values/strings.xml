@@ -48,6 +48,7 @@
     <string name="toolbar_fit">Fit</string>
     <string name="toolbar_zoom_lock">Zoom lock</string>
     <string name="toolbar_fullscreen">Full screen</string>
+    <string name="toolbar_orientation">Toolbar orientation</string>
     <string name="toolbar_colours">Colours</string>
     <string name="toolbar_waypoints">Waypoints</string>
     <string name="toolbar_minimap">Minimap</string>
@@ -464,7 +465,9 @@
     <string name="pref_filename_template_help">YYYY YY MM DD HH mm ss expand to the creation date and time. # becomes the number that keeps the name free in its folder.</string>
     <string name="pref_next_note_named">The next note would be named %1$s</string>
     <string name="pref_side_margin_px">"Side margin  %1$d px"</string>
+    <string name="pref_side_margin_label">Side margin</string>
     <string name="pref_max_cache_px">"Max cache resolution  %1$d px"</string>
+    <string name="pref_max_cache_label">Max cache resolution</string>
     <string name="pref_toolbar_colours_n">"Colours on the toolbar  %1$d"</string>
 
     <!-- Home screen and explorer -->
@@ -842,15 +845,16 @@
     <string name="paste_code">Paste as Code</string>
 
     <!-- About -->
-    <string name="app_tagline">A handwriting notes and sketching app for Android</string>
+    <string name="app_tagline">The best PDF editor for interactive screens in the world</string>
     <string name="copy_version">Copy version</string>
-    <string name="help_make_better">Help make Pixora better</string>
-    <string name="report_bug">Report a bug</string>
-    <string name="request_feature">Request a feature</string>
-    <string name="sponsor">Sponsor</string>
-    <string name="enjoying_xnotes">"Enjoying Pixora? "</string>
-    <string name="star_on_github">Star it on GitHub</string>
-    <string name="mit_license">MIT License</string>
+    <string name="about_developers">Meet the developers</string>
+    <string name="about_us">We are the developers behind Pixora — software and cybersecurity engineers building the best PDF editor for interactive screens.</string>
+    <string name="about_contact">Contact us on Facebook</string>
+    <string name="about_facebook">Facebook</string>
+    <string name="about_open_facebook">Open Facebook profile</string>
+    <string name="developer_moaaz">ENG. Moaaz Mohamed</string>
+    <string name="developer_abdelrahman">ENG. Abdelrahman Badawi</string>
+    <string name="developer_role">Software &amp; Cybersecurity Engineer</string>
     <string name="version_n">Version %1$s</string>
     <string name="version_copied">Version copied</string>
     <string name="icon_bubblegum">Bubblegum and violet</string>
@@ -1199,6 +1203,7 @@
     <string name="material_style_muted_description">Subtle colour with neutral surfaces.</string>
     <string name="material_style_grayscale_description">No colour tint. Your chosen colour is kept for other styles.</string>
     <string name="material_contrast">"Contrast  %1$s"</string>
+    <string name="material_contrast_label">Contrast</string>
     <string name="pref_corners">Corners</string>
     <string name="corners_sharp">Sharp</string>
     <string name="corners_rounded">Rounded</string>
@@ -1214,7 +1219,9 @@
     <string name="pref_toolbar_position">Position</string>
     <string name="pref_toolbar_size">Size</string>
     <string name="pref_toolbar_full_size">"Full toolbar size  %1$d%%"</string>
+    <string name="pref_toolbar_full_size_label">Full toolbar size</string>
     <string name="pref_toolbar_short_size">"Short toolbar size  %1$d%%"</string>
+    <string name="pref_toolbar_short_size_label">Short toolbar size</string>
     <string name="toolbar_size_compact">Compact</string>
     <string name="toolbar_size_regular">Regular</string>
     <string name="toolbar_size_comfortable">Comfortable</string>

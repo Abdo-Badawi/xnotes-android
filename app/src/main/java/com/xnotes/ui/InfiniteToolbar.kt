@@ -1,6 +1,7 @@
 package com.xnotes.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -8,6 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -111,6 +115,7 @@ fun InfiniteToolbar(
         val sections = layout.visibleSections
         sections.forEachIndexed { index, section ->
             if (index > 0) Separator()
+            ToolbarGroup {
             for (entry in section.visibleEntries) {
                 when (val item = entry.item) {
                     ToolbarItem.HOME -> ToolbarIcon(XnotesIcons.prev, stringResource(R.string.toolbar_home)) { onOpenBackstage() }
@@ -129,6 +134,7 @@ fun InfiniteToolbar(
                                     icon,
                                     stringResource(tool.labelRes),
                                     active = armed,
+                                    activeLabel = stringResource(tool.labelRes),
                                     glideKey = tool,
                                     hint = if (armed && configurable) stringResource(R.string.tip_tap_for_settings) else null,
                                 ) {
@@ -149,6 +155,26 @@ fun InfiniteToolbar(
                                 if (tool == Tool.TAPE && tapeOpen) TapeConfigPopup(editor) { tapeOpen = false }
                                 if (penOpen == tool) ToolConfigPopup(editor, tool) { penOpen = null }
                             }
+                        }
+                    }
+
+                    ToolbarItem.CLEAR_WRITINGS -> {
+                        var confirm by remember { mutableStateOf(false) }
+                        ToolbarIcon(XnotesIcons.clearWritings, stringResource(R.string.clear_writings)) { confirm = true }
+                        if (confirm) {
+                            AlertDialog(
+                                onDismissRequest = { confirm = false },
+                                title = { Text(stringResource(R.string.clear_writings)) },
+                                text = { Text(stringResource(R.string.clear_writings_help)) },
+                                confirmButton = {
+                                    TextButton(onClick = { confirm = false; editor.clearCanvasWritings() }) {
+                                        Text(stringResource(R.string.clear))
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) }
+                                },
+                            )
                         }
                     }
 
@@ -179,6 +205,11 @@ fun InfiniteToolbar(
                         XnotesIcons.fullscreen,
                         stringResource(R.string.toolbar_fullscreen),
                     ) { host.toggleFullscreen() }
+
+                    ToolbarItem.ORIENTATION -> ToolbarIcon(
+                        if (host.toolbarLook.position.vertical) XnotesIcons.rotateLeft else XnotesIcons.rotateRight,
+                        stringResource(R.string.toolbar_orientation),
+                    ) { host.toggleToolbarOrientation() }
 
                     ToolbarItem.IMAGE -> InsertButton(
                         owner = editor,
@@ -244,6 +275,7 @@ fun InfiniteToolbar(
                     // Everything else belongs to the paged bar; a canvas layout never holds one.
                     else -> Unit
                 }
+            }
             }
         }
 

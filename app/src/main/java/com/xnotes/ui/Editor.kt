@@ -129,6 +129,7 @@ import com.xnotes.settings.SwatchRole
 import com.xnotes.settings.Preferences
 import com.xnotes.settings.CornerStyle
 import com.xnotes.settings.ToolbarLook
+import com.xnotes.settings.ToolbarPosition
 import com.xnotes.settings.MaterialColourMode
 import com.xnotes.settings.Settings
 import com.xnotes.settings.SettingsRepository
@@ -572,7 +573,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         private set
     private var otherSwatches = InkPalette.light
     private var swatchesDark = true
-    var toolbarColorCount by mutableStateOf(5)
+    var toolbarColorCount by mutableStateOf(2)
         private set
     var toolbarLayout by mutableStateOf(ToolbarLayout.DEFAULT)
 
@@ -990,6 +991,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onContextMenu = { vp, content, locked -> contextMenu = ContextMenuTarget(vp.x, vp.y, content, locked) },
         onAddPageAtEnd = { addPageAtEnd() },
         onHaptic = { runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } },
+        onGeometryChanged = { geometryTick++ },
     )
 
     /**
@@ -3071,6 +3073,19 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         toolbarLook = look
         settings = settings.copy(prefs = settings.prefs.copy(toolbarLook = look))
         saveSettingsSoon()
+    }
+
+    /** Toolbar button: flip the floating bar between its horizontal row and vertical rail. */
+    fun toggleToolbarOrientation() {
+        val look = toolbarLook
+        val next = if (look.position.vertical) {
+            val position = if (look.anchorY >= 0.5f) ToolbarPosition.BOTTOM else ToolbarPosition.TOP
+            look.copy(position = position, anchorY = if (position == ToolbarPosition.TOP) 0f else 1f)
+        } else {
+            val position = if (look.anchorX >= 0.5f) ToolbarPosition.RIGHT else ToolbarPosition.LEFT
+            look.copy(position = position, anchorX = if (position == ToolbarPosition.LEFT) 0f else 1f)
+        }
+        applyToolbarLook(next)
     }
 
     /** The same, for the infinite canvas's bar. */
@@ -7769,7 +7784,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             e.keyCode == android.view.KeyEvent.KEYCODE_SPACE -> if (shift) prevPage() else nextPage()
             e.keyCode == android.view.KeyEvent.KEYCODE_F11 -> keyActions.fullscreen()
             e.keyCode == android.view.KeyEvent.KEYCODE_P -> selectTool(Tool.PEN)
-            e.keyCode == android.view.KeyEvent.KEYCODE_B -> selectTool(Tool.BALLPOINT)
             e.keyCode == android.view.KeyEvent.KEYCODE_C -> selectTool(Tool.CALLIGRAPHY)
             e.keyCode == android.view.KeyEvent.KEYCODE_H -> selectTool(Tool.HIGHLIGHTER)
             e.keyCode == android.view.KeyEvent.KEYCODE_E -> selectTool(Tool.ERASER)

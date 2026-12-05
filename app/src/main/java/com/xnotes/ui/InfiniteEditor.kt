@@ -164,7 +164,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         compass = compass,
         protractor = protractor,
         setSquare = setSquare,
-        onRulerChanged = { rulerTick++; geometryTick++ },
+        onRulerChanged = { rulerVisible = ruler.visible; rulerTick++; geometryTick++ },
     )
 
     private val devicePxPerDp = appContext.resources.displayMetrics.density.toDouble()
@@ -538,6 +538,18 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         markDirty()
         refresh()
         maybeSwitchBackAfterSelect()
+    }
+
+    /** Clear every item on the canvas as one undoable edit. */
+    fun clearCanvasWritings() {
+        val items = document.items.toList()
+        if (items.isEmpty()) return
+        val command = EraseCanvasItems.capture(document, items)
+        document.removeAll(items)
+        history.push(command)
+        interaction.clearSelection()
+        markDirty()
+        refresh()
     }
 
     override fun copySelection() {
@@ -1259,7 +1271,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     var toolbarColors by mutableStateOf(InkPalette.dark)
     var activeColorIndex by mutableStateOf(0)
     var recentColors by mutableStateOf<List<Rgba>>(emptyList())
-    var toolbarColorCount by mutableStateOf(5)
+    var toolbarColorCount by mutableStateOf(2)
 
     /** How this bar is arranged, handed over by the host, which owns the settings file. */
     var toolbarLayout by mutableStateOf(com.xnotes.core.tools.ToolbarLayout.CANVAS_DEFAULT)

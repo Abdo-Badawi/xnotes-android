@@ -77,6 +77,9 @@ gradlew.bat :app:testDebugUnitTest --tests "com.xnotes.canvas.RulerTest"
 
 ## Hard rules
 
+- The app is English-only and always LTR for now. Do not add translated resources or enable RTL until
+  the canvas has an RTL layout; `EditorActivity` forces the English/LTR configuration.
+
 - Keep `com.xnotes.core/**` Android-free; that is what keeps JVM tests fast.
 - Preserve persisted ids. `ToolbarItem`/`Tool` ids are user data; never rename without a migration.
   `ToolbarItem.GEOMETRY_TOOLS` deliberately keeps id `ruler`.

@@ -580,7 +580,7 @@ private fun itemIcon(item: ToolbarItem): ImageVector = when (item) {
     ToolbarItem.TAPER -> ImageVector.vectorResource(R.drawable.ic_stroke_taper)
     ToolbarItem.HIGHLIGHTER -> ImageVector.vectorResource(R.drawable.ic_stroke_highlighter)
     ToolbarItem.ERASER -> XnotesIcons.eraser
-    ToolbarItem.CLEAR_WRITINGS -> XnotesIcons.closeBold
+    ToolbarItem.CLEAR_WRITINGS -> XnotesIcons.clearWritings
     ToolbarItem.PAN -> XnotesIcons.pan
     ToolbarItem.SELECT -> XnotesIcons.select
     ToolbarItem.LASSO -> XnotesIcons.lasso
@@ -605,6 +605,7 @@ private fun itemIcon(item: ToolbarItem): ImageVector = when (item) {
     ToolbarItem.FIT -> XnotesIcons.fit
     ToolbarItem.ZOOM_LOCK -> XnotesIcons.lock
     ToolbarItem.FULLSCREEN -> XnotesIcons.fullscreen
+    ToolbarItem.ORIENTATION -> XnotesIcons.rotateRight
     ToolbarItem.INPUT_CUSTOM -> XnotesIcons.inputCustom
     ToolbarItem.COLORS -> XnotesIcons.more
     ToolbarItem.SECOND_COLOR -> XnotesIcons.eyedropper

@@ -45,6 +45,10 @@ can:
 4. On a provisional mismatch, cancel the provisional stream and replay the held events with the
    actually classified function (`resolveProvisional`).
 
+The app resolves English resources and an LTR layout regardless of the device locale, because the
+canvas does not support RTL yet. The disappearing-ink (magic wand) stroke forces neon on, so it does
+not depend on the pen's Neon toggle; pen pressure sensitivity is fixed at zero in the UI.
+
 `InteractionController` exposes provisional hooks (`beginProvisionalStroke`,
 `confirmProvisionalStroke`, `cancelProvisionalStroke`, `markStrokePinchable`) and uses
 `strokePinchable` so a provisional finger stroke can yield to a second finger/pinch. A matched
@@ -69,7 +73,9 @@ still exists; this has not been re-verified on the target panel. See
 `extendDraw` and `addStrokePoint`:
 
 - replay historical samples first, then the current sample,
-- apply the ruler magnet,
+- apply the ruler magnet, then the shape-aware finite geometry-guide magnet (which clips the whole
+  stroke segment at the first entry into a protractor half-disc, set-square triangle, or compass
+  arm),
 - apply `Stabilizer` when enabled,
 - hand over to the next page if the pen crosses a page boundary (unless provisional/straight),
 - decimate by viewport distance (`MIN_SAMPLE_DIST`) not content distance,

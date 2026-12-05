@@ -3,9 +3,10 @@ package com.xnotes.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -13,22 +14,24 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xnotes.canvas.Ruler
 import com.xnotes.canvas.RulerButton
 import com.xnotes.canvas.RulerMath
-import com.xnotes.canvas.GeometryGuide
-import com.xnotes.canvas.GeometryToolKind
+import com.xnotes.canvas.geometry.GeometryPaintModel
+import com.xnotes.canvas.geometry.PaintHandleKind
+import com.xnotes.canvas.geometry.PaintRole
+import com.xnotes.core.geometry.Pt
 import com.xnotes.ui.theme.LocalPalette
+import com.xnotes.ui.theme.Palette
 import com.xnotes.ui.theme.toComposeColor
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
 
 /**
- * Draws the canvas's straightedge over the GL surface. The band, ticks, rotation handles and lock
- * buttons are the same geometry the paged ruler uses; input is handled by the canvas interaction
- * layer, so this overlay never takes a touch.
+ * Draws the canvas's straightedge and finite geometry guides over the GL surface. Both the paged and
+ * infinite canvases rasterise the same [GeometryPaintModel], so their labels, ticks and handles stay
+ * in step; input is handled by the canvas interaction layer, so this overlay never takes a touch.
  */
 @Composable
 fun CanvasRulerOverlay(canvas: com.xnotes.ui.InfiniteEditor) {
@@ -53,7 +56,11 @@ fun CanvasRulerOverlay(canvas: com.xnotes.ui.InfiniteEditor) {
     labelPaint.textSize = 5f * density
 
     Canvas(Modifier.fillMaxSize()) {
-        for (guide in guides) if (guide.visible) drawGeometryGuide(guide, dpi, zoom, density, palette, labelPaint)
+        for (guide in guides) {
+            if (guide.visible) {
+                drawGeometryGuide(guide.paintModel(dpi, zoom, density.toDouble()), palette, density, labelPaint)
+            }
+        }
         if (!canvas.rulerVisible) return@Canvas
         val vw = size.width.toDouble()
         val vh = size.height.toDouble()
@@ -81,13 +88,79 @@ fun CanvasRulerOverlay(canvas: com.xnotes.ui.InfiniteEditor) {
             close()
         }
         drawPath(body, palette.panel.toComposeColor().copy(alpha = if (palette.isDark) 0.60f else 0.50f))
-        drawLine(palette.textDim.toComposeColor(), quad[0].let { Offset(it.x.toFloat(), it.y.toFloat()) }, quad[1].let { Offset(it.x.toFloat(), it.y.toFloat()) }, 1.2f)
-        drawLine(palette.textDim.toComposeColor(), quad[3].let { Offset(it.x.toFloat(), it.y.toFloat()) }, quad[2].let { Offset(it.x.toFloat(), it.y.toFloat()) }, 1.2f)
+        drawLine(palette.textDim.toComposeColor(), quad[0].offset(), quad[1].offset(), 1.2f)
+        drawLine(palette.textDim.toComposeColor(), quad[3].offset(), quad[2].offset(), 1.2f)
 
         drawTicks(ruler, dpi, zoom, density, palette.text.toComposeColor(), sMin, sMax, labelPaint)
         drawHandles(ruler, density, palette.text.toComposeColor(), palette.textDim.toComposeColor(), palette.menuBg.toComposeColor())
         drawButtons(ruler, density, palette.text.toComposeColor(), palette.textDim.toComposeColor(), palette.menuBg.toComposeColor(), palette.border.toComposeColor())
+
+        // Live length readout while a stroke rides the ruler edge, matching the paged canvas.
+        val snap = canvas.interaction.rulerSnapPoints()
+        if (snap != null) {
+            val (a, b, pen) = snap
+            val cm = RulerMath.viewportLenToCm(a.distanceTo(b), zoom, dpi)
+            drawReadout("%.1f cm".format(cm), pen + Pt(30.0, -30.0) * density.toDouble(), density, palette, labelPaint)
+        }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGeometryGuide(
+    model: GeometryPaintModel,
+    palette: Palette,
+    density: Float,
+    labelPaint: android.graphics.Paint,
+) {
+    val panel = palette.panel.toComposeColor()
+    for (f in model.fillCircles) {
+        drawCircle(panel.copy(alpha = f.alpha), f.radius.toFloat(), f.center.offset())
+    }
+    for (f in model.fillPolygons) {
+        val path = Path().apply {
+            f.points.forEachIndexed { i, p ->
+                if (i == 0) moveTo(p.x.toFloat(), p.y.toFloat()) else lineTo(p.x.toFloat(), p.y.toFloat())
+            }
+            close()
+        }
+        drawPath(path, panel.copy(alpha = f.alpha))
+    }
+    for (c in model.circles) {
+        drawCircle(paintColor(c.role, palette), c.radius.toFloat(), c.center.offset(), style = Stroke(c.widthDp.toFloat() * density))
+    }
+    for (line in model.lines) {
+        drawLine(paintColor(line.role, palette), line.a.offset(), line.b.offset(), line.widthDp.toFloat() * density)
+    }
+    for (line in model.polylines) {
+        if (line.points.size < 2) continue
+        val path = Path().apply {
+            line.points.forEachIndexed { i, p ->
+                if (i == 0) moveTo(p.x.toFloat(), p.y.toFloat()) else lineTo(p.x.toFloat(), p.y.toFloat())
+            }
+        }
+        drawPath(path, paintColor(line.role, palette), style = Stroke(line.widthDp.toFloat() * density))
+    }
+    for (label in model.labels) {
+        labelPaint.textSize = label.sizeDp.toFloat() * density
+        labelPaint.color = paintColor(label.role, palette).toArgb()
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawText(
+                label.text,
+                label.at.x.toFloat(),
+                label.at.y.toFloat() + labelPaint.textSize * 0.35f,
+                labelPaint,
+            )
+        }
+    }
+    for (handle in model.handles) {
+        drawGuideHandle(handle.at, density, palette, handle.kind)
+    }
+}
+
+private fun paintColor(role: PaintRole, palette: Palette): Color = when (role) {
+    PaintRole.EDGE -> palette.textDim.toComposeColor()
+    PaintRole.ACCENT -> palette.accent.toComposeColor()
+    PaintRole.INK -> palette.text.toComposeColor()
+    PaintRole.DIM -> palette.textDim.toComposeColor()
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTicks(
@@ -151,8 +224,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHandles(
         drawCircle(fill.copy(alpha = 0.95f), radius, o)
         drawCircle(ink, radius, o, style = Stroke(width = 1.4f * density))
         val r = radius * 0.5f
-        drawArc(dim, 25f, 130f, false, o - Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(1.3f * density))
-        drawArc(dim, 205f, 130f, false, o - Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(1.3f * density))
+        drawArc(dim, 25f, 130f, false, o - Offset(r, r), Size(r * 2, r * 2), style = Stroke(1.3f * density))
+        drawArc(dim, 205f, 130f, false, o - Offset(r, r), Size(r * 2, r * 2), style = Stroke(1.3f * density))
     }
 }
 
@@ -168,116 +241,40 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawButtons(
     for ((button, center) in ruler.buttonCenters()) {
         val o = center.offset()
         drawCircle(fill.copy(alpha = 0.95f), radius, o)
-        drawCircle(if (if (button == RulerButton.LOCK_POS) ruler.lockPosition else ruler.lockAngle) ink else border, radius, o, style = Stroke(1.3f * density))
+        val active = when (button) {
+            RulerButton.LOCK_POS -> ruler.lockPosition
+            RulerButton.LOCK_ANGLE -> ruler.lockAngle
+            RulerButton.CLOSE -> false
+        }
+        drawCircle(if (active) ink else border, radius, o, style = Stroke(1.3f * density))
         val s = radius * 0.5f
-        if (button == RulerButton.LOCK_POS) {
-            drawCircle(dim, s * 0.45f, o, style = Stroke(1.4f * density))
-            drawLine(dim, o + Offset(0f, -s), o + Offset(0f, -s * 0.5f), 1.4f * density)
-            drawLine(dim, o + Offset(0f, s * 0.5f), o + Offset(0f, s), 1.4f * density)
-            drawLine(dim, o + Offset(-s, 0f), o + Offset(-s * 0.5f, 0f), 1.4f * density)
-            drawLine(dim, o + Offset(s * 0.5f, 0f), o + Offset(s, 0f), 1.4f * density)
-        } else {
-            val v = o + Offset(-s, s)
-            drawLine(dim, v, o + Offset(s, s), 1.4f * density)
-            drawLine(dim, v, o + Offset(s, -s), 1.4f * density)
-            drawArc(dim, 0f, 315f, false, v - Offset(s * 0.9f, s * 0.9f), androidx.compose.ui.geometry.Size(s * 1.8f, s * 1.8f), style = Stroke(1.4f * density))
+        when (button) {
+            RulerButton.LOCK_POS -> {
+                drawCircle(dim, s * 0.45f, o, style = Stroke(1.4f * density))
+                drawLine(dim, o + Offset(0f, -s), o + Offset(0f, -s * 0.5f), 1.4f * density)
+                drawLine(dim, o + Offset(0f, s * 0.5f), o + Offset(0f, s), 1.4f * density)
+                drawLine(dim, o + Offset(-s, 0f), o + Offset(-s * 0.5f, 0f), 1.4f * density)
+                drawLine(dim, o + Offset(s * 0.5f, 0f), o + Offset(s, 0f), 1.4f * density)
+            }
+            RulerButton.LOCK_ANGLE -> {
+                val v = o + Offset(-s, s)
+                drawLine(dim, v, o + Offset(s, s), 1.4f * density)
+                drawLine(dim, v, o + Offset(s, -s), 1.4f * density)
+                drawArc(dim, 0f, 315f, false, v - Offset(s * 0.9f, s * 0.9f), Size(s * 1.8f, s * 1.8f), style = Stroke(1.4f * density))
+            }
+            RulerButton.CLOSE -> {
+                drawLine(dim, Offset(o.x - s, o.y - s), Offset(o.x + s, o.y + s), 1.5f * density)
+                drawLine(dim, Offset(o.x - s, o.y + s), Offset(o.x + s, o.y - s), 1.5f * density)
+            }
         }
     }
-}
-
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGeometryGuide(
-    guide: GeometryGuide,
-    dpi: Int,
-    zoom: Double,
-    density: Float,
-    palette: com.xnotes.ui.theme.Palette,
-    labelPaint: android.graphics.Paint,
-) {
-    val edge = palette.textDim.toComposeColor()
-    val accent = palette.accent.toComposeColor()
-    val ink = palette.text.toComposeColor()
-    val body = palette.panel.toComposeColor().copy(alpha = if (palette.isDark) 0.30f else 0.24f)
-    val edgeWidth = 1.4f * density
-    val d = guide.direction()
-    val n = guide.normal()
-    val r = guide.sizePx
-    val c = guide.center.offset()
-    when (guide.kind) {
-        GeometryToolKind.COMPASS -> {
-            drawCircle(body, r.toFloat(), c)
-            drawCircle(edge, r.toFloat(), c, style = Stroke(edgeWidth))
-            drawLine(accent, c, guide.radiusHandle().offset(), 1.2f * density)
-            val s = 8f * density
-            drawLine(edge, Offset(c.x - s, c.y), Offset(c.x + s, c.y), edgeWidth)
-            drawLine(edge, Offset(c.x, c.y - s), Offset(c.x, c.y + s), edgeWidth)
-        }
-        GeometryToolKind.PROTRACTOR -> {
-            val path = Path()
-            guide.protractorArc(56).forEachIndexed { i, p ->
-                if (i == 0) path.moveTo(p.x.toFloat(), p.y.toFloat()) else path.lineTo(p.x.toFloat(), p.y.toFloat())
-            }
-            path.lineTo(c.x, c.y)
-            path.close()
-            drawPath(path, body)
-            drawPath(path, edge, style = Stroke(edgeWidth))
-            drawLine(edge, (guide.center - d * r).offset(), (guide.center + d * r).offset(), edgeWidth)
-            val small = android.graphics.Paint(labelPaint)
-            for (deg in 0..180 step 5) {
-                val a = guide.angleRad + Math.PI + Math.PI * deg / 180.0
-                val dir = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat())
-                val outer = Offset(c.x + dir.x * r.toFloat(), c.y + dir.y * r.toFloat())
-                val len = if (deg % 10 == 0) 13f * density else 7f * density
-                drawLine(edge, outer, Offset(outer.x - dir.x * len, outer.y - dir.y * len), 1f * density)
-                if (deg % 30 == 0) {
-                    val at = Offset(c.x + dir.x * (r.toFloat() - 24f * density), c.y + dir.y * (r.toFloat() - 24f * density))
-                    drawIntoCanvas { canvas -> canvas.nativeCanvas.drawText(deg.toString(), at.x, at.y, small) }
-                }
-            }
-        }
-        GeometryToolKind.SET_SQUARE -> {
-            val corners = guide.setSquareCorners().map { it.offset() }
-            val path = Path().apply {
-                moveTo(corners[0].x, corners[0].y)
-                lineTo(corners[1].x, corners[1].y)
-                lineTo(corners[2].x, corners[2].y)
-                close()
-            }
-            drawPath(path, body)
-            drawPath(path, edge, style = Stroke(edgeWidth))
-            val cm = RulerMath.contentPxPerCm(dpi) * zoom
-            if (cm > 0.0) {
-                val step = if (cm < 6.0 * density) kotlin.math.ceil(6.0 * density / cm).toInt() else 1
-                for (leg in listOf(corners[1] - corners[0], corners[2] - corners[0])) {
-                    val len = kotlin.math.hypot(leg.x.toDouble(), leg.y.toDouble())
-                    if (len < 1e-6) continue
-                    val ux = (leg.x / len).toFloat()
-                    val uy = (leg.y / len).toFloat()
-                    var k = step
-                    while (k * cm <= len) {
-                        val px = corners[0].x + ux * (k * cm).toFloat()
-                        val py = corners[0].y + uy * (k * cm).toFloat()
-                        val major = k % (5 * step) == 0
-                        val tick = if (major) 10f * density else 5f * density
-                        drawLine(edge, Offset(px, py), Offset(px - uy * tick, py + ux * tick), 1f * density)
-                        k += step
-                    }
-                }
-            }
-        }
-        GeometryToolKind.RULER -> Unit
-    }
-    drawGuideHandle(guide.center, density, palette, centre = true)
-    drawGuideHandle(guide.radiusHandle(), density, palette, centre = false)
-    if (guide.hasRotateHandle()) drawGuideHandle(guide.rotateHandle(), density, palette, centre = false, rotate = true)
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGuideHandle(
-    at: com.xnotes.core.geometry.Pt,
+    at: Pt,
     density: Float,
-    palette: com.xnotes.ui.theme.Palette,
-    centre: Boolean,
-    rotate: Boolean = false,
+    palette: Palette,
+    kind: PaintHandleKind,
 ) {
     val o = at.offset()
     val radius = 9f * density
@@ -285,19 +282,75 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGuideHandle(
     val dim = palette.textDim.toComposeColor()
     drawCircle(palette.menuBg.toComposeColor().copy(alpha = 0.95f), radius, o)
     drawCircle(ink, radius, o, style = Stroke(1.3f * density))
-    if (centre) {
-        val s = radius * 0.55f
-        drawLine(dim, Offset(o.x - s, o.y), Offset(o.x + s, o.y), 1.3f * density)
-        drawLine(dim, Offset(o.x, o.y - s), Offset(o.x, o.y + s), 1.3f * density)
-    } else if (rotate) {
-        val s = radius * 0.55f
-        drawArc(dim, 20f, 280f, false, Offset(o.x - s, o.y - s), androidx.compose.ui.geometry.Size(s * 2, s * 2), style = Stroke(1.3f * density))
-        val tip = Offset(o.x + s, o.y - s * 1.05f)
-        drawLine(dim, Offset(o.x + s * 0.55f, o.y - s * 0.55f), tip, 1.3f * density)
-        drawLine(dim, tip, Offset(o.x + s * 1.05f, o.y - s * 0.4f), 1.3f * density)
-    } else {
-        drawCircle(dim, radius * 0.36f, o)
+    when (kind) {
+        PaintHandleKind.MOVE -> {
+            val s = radius * 0.55f
+            drawLine(dim, Offset(o.x - s, o.y), Offset(o.x + s, o.y), 1.3f * density)
+            drawLine(dim, Offset(o.x, o.y - s), Offset(o.x, o.y + s), 1.3f * density)
+        }
+        PaintHandleKind.ROTATE -> {
+            val s = radius * 0.55f
+            drawArc(dim, 20f, 280f, false, Offset(o.x - s, o.y - s), Size(s * 2, s * 2), style = Stroke(1.3f * density))
+            val tip = Offset(o.x + s, o.y - s * 1.05f)
+            drawLine(dim, Offset(o.x + s * 0.55f, o.y - s * 0.55f), tip, 1.3f * density)
+            drawLine(dim, tip, Offset(o.x + s * 1.05f, o.y - s * 0.4f), 1.3f * density)
+        }
+        PaintHandleKind.MEASURE -> {
+            val s = radius * 0.6f
+            drawLine(dim, Offset(o.x - s, o.y + s * 0.7f), o, 1.3f * density)
+            drawLine(dim, o, Offset(o.x + s, o.y + s * 0.7f), 1.3f * density)
+            drawLine(dim, o, Offset(o.x + s * 0.55f, o.y - s * 0.75f), 1.3f * density)
+        }
+        PaintHandleKind.PENCIL -> {
+            val s = radius * 0.6f
+            drawLine(dim, Offset(o.x - s * 0.8f, o.y - s * 0.8f), Offset(o.x + s * 0.8f, o.y + s * 0.8f), 1.3f * density)
+            drawCircle(dim, radius * 0.28f, Offset(o.x + s * 0.8f, o.y + s * 0.8f))
+        }
+        PaintHandleKind.CLOSE -> {
+            val s = radius * 0.48f
+            drawLine(dim, Offset(o.x - s, o.y - s), Offset(o.x + s, o.y + s), 1.4f * density)
+            drawLine(dim, Offset(o.x - s, o.y + s), Offset(o.x + s, o.y - s), 1.4f * density)
+        }
+        PaintHandleKind.RESIZE -> drawCircle(dim, radius * 0.36f, o)
     }
 }
 
-private fun com.xnotes.core.geometry.Pt.offset(): Offset = Offset(x.toFloat(), y.toFloat())
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawReadout(
+    text: String,
+    at: Pt,
+    density: Float,
+    palette: Palette,
+    labelPaint: android.graphics.Paint,
+) {
+    labelPaint.textSize = 7f * density
+    labelPaint.color = palette.text.toComposeColor().toArgb()
+    val padX = 7f * density
+    val padY = 4f * density
+    val textW = labelPaint.measureText(text)
+    val textH = labelPaint.textSize * 1.25f
+    val w = textW + padX * 2
+    val h = textH + padY * 2
+    val left = (at.x.toFloat() - w / 2f).coerceIn(2f, (size.width - w - 2f).coerceAtLeast(2f))
+    val top = (at.y.toFloat() - h / 2f).coerceIn(2f, (size.height - h - 2f).coerceAtLeast(2f))
+    drawRoundRect(
+        palette.menuBg.toComposeColor().copy(alpha = 0.92f),
+        Offset(left, top),
+        Size(w, h),
+        CornerRadius(6f * density, 6f * density),
+    )
+    drawRoundRect(
+        palette.textDim.toComposeColor(),
+        Offset(left, top),
+        Size(w, h),
+        CornerRadius(6f * density, 6f * density),
+        style = Stroke(1.2f * density),
+    )
+    drawIntoCanvas { canvas ->
+        canvas.nativeCanvas.drawText(text, left + w / 2f, top + padY + textH * 0.78f, labelPaint)
+    }
+}
+
+private fun Offset.offset(): Offset = this
+
+private fun Pt.offset(): Offset = Offset(x.toFloat(), y.toFloat())
+

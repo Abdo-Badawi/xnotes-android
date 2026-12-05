@@ -2,6 +2,7 @@ package com.xnotes
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
@@ -75,9 +76,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -158,6 +162,19 @@ private fun standardPenAction(action: Int): Int = when (action) {
 
 class EditorActivity : ComponentActivity() {
 
+    /**
+     * The app ships one UI language. A device set to Arabic (or any other RTL locale) must not
+     * flip the editor into a right-to-left layout the canvas does not support yet, so the
+     * activity always resolves English resources and an LTR configuration.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        Locale.setDefault(Locale.ENGLISH)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(Locale.ENGLISH)
+        config.setLayoutDirection(Locale.ENGLISH)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     // The editor owns the fullscreen state (persisted preference, default depends on the display
     // cutout); this activity just applies it to the window. Fullscreen draws edge to edge and lets
     // the swipe-in transient bars overlay (no resize), non-fullscreen insets under the bars.
@@ -214,7 +231,10 @@ class EditorActivity : ComponentActivity() {
                 }
             }
             XnotesTheme(ed.palette, ed.cornerStyle) {
-                CompositionLocalProvider(com.xnotes.ui.LocalToolbarLook provides ed.toolbarLook) {
+                CompositionLocalProvider(
+                    com.xnotes.ui.LocalToolbarLook provides ed.toolbarLook,
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (ready) {
                             EditorScreen(

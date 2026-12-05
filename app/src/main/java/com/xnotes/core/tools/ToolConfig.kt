@@ -19,7 +19,7 @@ enum class EraseMode(val id: String) {
     AREA("area");
 
     companion object {
-        fun fromId(id: String?): EraseMode = entries.firstOrNull { it.id == id } ?: STROKE
+        fun fromId(id: String?): EraseMode = entries.firstOrNull { it.id == id } ?: AREA
     }
 }
 
@@ -60,13 +60,13 @@ data class ToolConfig(
     /** Neon glow: a soft luminous halo under a bright core. Composable onto any stroke tool. */
     val neon: Boolean = false,
     /** Glow intensity (the neon halo): 0 = faint & tight, 1 = bright & wide. Only used when [neon]. */
-    val neonStrength: Double = 0.6,
+    val neonStrength: Double = DEFAULT_NEON_STRENGTH,
     /** Dashed pen: length of each dash, in content px. Only used by [Tool.DASHED]. */
     val dashLength: Double = 10.0,
     /** Dashed pen: gap between dashes, in content px. Only used by [Tool.DASHED]. */
     val dashGap: Double = 8.0,
     /** Eraser behaviour: whole-stroke (STROKE) or partial (AREA). Only used by [Tool.ERASER]. */
-    val eraseMode: EraseMode = EraseMode.STROKE,
+    val eraseMode: EraseMode = EraseMode.AREA,
     /** Eraser: re-arm the pen/highlighter used before the eraser once an erase lifts. Only [Tool.ERASER]. */
     val switchBackAfterErase: Boolean = false,
     /** Select: re-arm the pen/highlighter used before the select tool once a selection action completes. Only [Tool.SELECT]. */
@@ -118,6 +118,7 @@ data class ToolConfig(
     companion object {
         const val DEFAULT_MARKUP_INTENSITY = 0.9
         const val MARKUP_INTENSITY_MIN = 0.1
+        const val DEFAULT_NEON_STRENGTH = 0.8
     }
 }
 
@@ -131,16 +132,16 @@ object ToolDefaults {
     const val LEGACY_TAPER_TIP = 0.30
 
     fun configFor(tool: Tool): ToolConfig = when (tool) {
-        Tool.PEN -> ToolConfig(baseWidth = 3.0, pressureEnabled = true, pressureMinFactor = 0.35, directionStrength = 0.0)
+        Tool.PEN -> ToolConfig(baseWidth = 3.0, pressureEnabled = true, pressureMinFactor = 1.0, directionStrength = 0.0)
         // Ballpoint: the same pressure ribbon, tuned to hold its width more than the plain pen.
-        Tool.BALLPOINT -> ToolConfig(baseWidth = 2.5, pressureEnabled = true, pressureMinFactor = 0.50, directionStrength = 0.0)
+        Tool.BALLPOINT -> ToolConfig(baseWidth = 2.5, pressureEnabled = true, pressureMinFactor = 1.0, directionStrength = 0.0)
         // Dashed pen: uniform-width (pressure off), so its dashes stay even; dash/gap set the rhythm.
         Tool.DASHED -> ToolConfig(baseWidth = 3.0, pressureEnabled = false, pressureMinFactor = 1.0, directionStrength = 0.0, dashLength = 10.0, dashGap = 8.0)
-        Tool.CALLIGRAPHY -> ToolConfig(baseWidth = 6.0, pressureEnabled = true, pressureMinFactor = 0.40, directionStrength = 0.60)
-        Tool.SPEED -> ToolConfig(baseWidth = 4.0, pressureEnabled = true, pressureMinFactor = 0.35, directionStrength = 0.0, speedStrength = 0.8)
-        Tool.TAPER -> ToolConfig(baseWidth = 4.0, pressureEnabled = true, pressureMinFactor = 0.45, directionStrength = 0.0, taperEnabled = true, taperMinFactor = DEFAULT_TAPER_TIP)
+        Tool.CALLIGRAPHY -> ToolConfig(baseWidth = 6.0, pressureEnabled = true, pressureMinFactor = 1.0, directionStrength = 0.60)
+        Tool.SPEED -> ToolConfig(baseWidth = 4.0, pressureEnabled = true, pressureMinFactor = 1.0, directionStrength = 0.0, speedStrength = 0.8)
+        Tool.TAPER -> ToolConfig(baseWidth = 4.0, pressureEnabled = true, pressureMinFactor = 1.0, directionStrength = 0.0, taperEnabled = true, taperMinFactor = DEFAULT_TAPER_TIP)
         Tool.HIGHLIGHTER -> ToolConfig(baseWidth = 16.0, pressureEnabled = false, pressureMinFactor = 1.0, directionStrength = 0.0, highlighterAlpha = 0.90)
-        Tool.ERASER -> ToolConfig(baseWidth = 24.0, pressureEnabled = false, pressureMinFactor = 1.0, directionStrength = 0.0)
+        Tool.ERASER -> ToolConfig(baseWidth = 24.0, pressureEnabled = false, pressureMinFactor = 1.0, directionStrength = 0.0, eraseMode = EraseMode.AREA)
         Tool.LASSO -> ToolConfig(baseWidth = 2.0, pressureEnabled = false, pressureMinFactor = 1.0, directionStrength = 0.0)
         Tool.TAPE -> ToolConfig(
             baseWidth = TapeItem.DEFAULT_WIDTH, pressureEnabled = false, pressureMinFactor = 1.0, directionStrength = 0.0,

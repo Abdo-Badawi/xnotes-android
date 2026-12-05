@@ -186,7 +186,10 @@ class LiveInkParityTest {
 
     @Test
     fun straightLinesAndVariableWidthSurviveTheLivePath() {
-        val stroke = Stroke(Tool.PEN, ToolDefaults.configFor(Tool.PEN))
+        val stroke = Stroke(
+            Tool.PEN,
+            ToolDefaults.configFor(Tool.PEN).copy(pressureMinFactor = 0.2),
+        )
         stroke.finished = false
         for (i in 0 until 120) {
             stroke.addSample(Sample(20.0 + i * 2.0, 150.0, 0.2 + 0.8 * i / 119.0, i * 4.0))

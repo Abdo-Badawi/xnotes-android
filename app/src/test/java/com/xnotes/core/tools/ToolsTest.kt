@@ -23,17 +23,17 @@ class ToolsTest {
     }
 
     @Test fun factoryDefaultsMatchSpec() {
-        assertEquals(ToolConfig(3.0, true, 0.35, 0.0), ToolDefaults.configFor(Tool.PEN).copy(rgba = ToolConfig().rgba))
+        assertEquals(ToolConfig(3.0, true, 1.0, 0.0), ToolDefaults.configFor(Tool.PEN).copy(rgba = ToolConfig().rgba))
         val ballpoint = ToolDefaults.configFor(Tool.BALLPOINT)
         assertEquals(2.5, ballpoint.baseWidth, 1e-9)
         assertTrue(ballpoint.pressureEnabled)
-        assertEquals(0.50, ballpoint.pressureMinFactor, 1e-9)
+        assertEquals(1.0, ballpoint.pressureMinFactor, 1e-9)
         assertEquals(0.0, ballpoint.directionStrength, 1e-9)
         assertFalse(ballpoint.neon)
         val cal = ToolDefaults.configFor(Tool.CALLIGRAPHY)
         assertEquals(6.0, cal.baseWidth, 1e-9)
         assertTrue(cal.pressureEnabled)
-        assertEquals(0.40, cal.pressureMinFactor, 1e-9)
+        assertEquals(1.0, cal.pressureMinFactor, 1e-9)
         assertEquals(0.60, cal.directionStrength, 1e-9)
         val hi = ToolDefaults.configFor(Tool.HIGHLIGHTER)
         assertEquals(16.0, hi.baseWidth, 1e-9)
@@ -142,6 +142,7 @@ class ToolsTest {
 
     @Test fun toolIdRoundTrip() {
         for (t in Tool.entries) assertEquals(t, Tool.fromId(t.id))
-        assertEquals(17, Tool.wheelOrder.size)
+        assertEquals(16, Tool.wheelOrder.size)
+        assertFalse(Tool.BALLPOINT in Tool.wheelOrder)
     }
 }

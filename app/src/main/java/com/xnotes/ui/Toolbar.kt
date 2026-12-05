@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,25 +164,27 @@ fun Toolbar(
         // sections, and each item dispatches to its renderer (see ToolbarItemView).
         layout.visibleSections.forEachIndexed { si, section ->
             if (si > 0) Separator()
-            section.visibleEntries.forEach { entry ->
-                ToolbarItemView(
-                    editor = editor,
-                    item = entry.item,
-                    toolIcons = toolIcons,
-                    configForTool = configForTool,
-                    setConfigForTool = { configForTool = it },
-                    switcherIndex = switcherIndex,
-                    setSwitcherIndex = { switcherIndex = it },
-                    onRename = { renaming = true },
-                    onOpenBackstage = onOpenBackstage,
-                    onInsertImage = onInsertImage,
-                    onAddStickers = onAddStickers,
-                    onToggleFullscreen = onToggleFullscreen,
-                    onImportTemplate = onImportTemplate,
-                    onInsertAudio = onInsertAudio,
-                    onRecordAudio = onRecordAudio,
-                    onTakePhoto = onTakePhoto,
-                )
+            ToolbarGroup {
+                section.visibleEntries.forEach { entry ->
+                    ToolbarItemView(
+                        editor = editor,
+                        item = entry.item,
+                        toolIcons = toolIcons,
+                        configForTool = configForTool,
+                        setConfigForTool = { configForTool = it },
+                        switcherIndex = switcherIndex,
+                        setSwitcherIndex = { switcherIndex = it },
+                        onRename = { renaming = true },
+                        onOpenBackstage = onOpenBackstage,
+                        onInsertImage = onInsertImage,
+                        onAddStickers = onAddStickers,
+                        onToggleFullscreen = onToggleFullscreen,
+                        onImportTemplate = onImportTemplate,
+                        onInsertAudio = onInsertAudio,
+                        onRecordAudio = onRecordAudio,
+                        onTakePhoto = onTakePhoto,
+                    )
+                }
             }
         }
     }
@@ -284,7 +289,7 @@ private fun ToolbarItemView(
 
         ToolbarItem.CLEAR_WRITINGS -> {
             var clearOpen by remember { mutableStateOf(false) }
-            ToolbarIcon(XnotesIcons.closeBold, stringResource(R.string.clear_writings)) { clearOpen = true }
+            ToolbarIcon(XnotesIcons.clearWritings, stringResource(R.string.clear_writings)) { clearOpen = true }
             if (clearOpen) AlertDialog(
                 onDismissRequest = { clearOpen = false },
                 title = { Text(stringResource(R.string.clear_writings)) },
@@ -373,6 +378,10 @@ private fun ToolbarItemView(
         ) { editor.toggleZoomLock() }
 
         ToolbarItem.FULLSCREEN -> ToolbarIcon(XnotesIcons.fullscreen, stringResource(R.string.toolbar_fullscreen), shortcut = Keys.FULLSCREEN) { onToggleFullscreen() }
+        ToolbarItem.ORIENTATION -> ToolbarIcon(
+            if (LocalToolbarLook.current.position.vertical) XnotesIcons.rotateLeft else XnotesIcons.rotateRight,
+            stringResource(R.string.toolbar_orientation),
+        ) { editor.toggleToolbarOrientation() }
 
         ToolbarItem.COLORS -> editor.toolbarColors.take(editor.toolbarColorCount).forEachIndexed { i, color ->
             Box {
@@ -388,6 +397,24 @@ private fun ToolbarItemView(
         }
         ToolbarItem.SECOND_COLOR ->
             if (editor.preferences.inputCustomization.altColorEnabled) AltSecondColorButton(editor)
+    }
+}
+
+/** A Studio Dock run: a soft rounded island around one customisable section. */
+@Composable
+internal fun ToolbarGroup(content: @Composable () -> Unit) {
+    val palette = LocalPalette.current
+    val look = LocalToolbarLook.current
+    val shape = MaterialTheme.shapes.small
+    val surface = Modifier
+        .clip(shape)
+        .background(palette.surface.toComposeColor().copy(alpha = if (look.floating) 0.72f else 0.52f))
+        .border(1.dp, palette.border.toComposeColor().copy(alpha = 0.45f), shape)
+        .padding(horizontal = 2.dp, vertical = 1.dp)
+    if (LocalBar.current.vertical) {
+        Column(surface, horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    } else {
+        Row(surface, verticalAlignment = Alignment.CenterVertically) { content() }
     }
 }
 
@@ -408,6 +435,7 @@ internal fun ToolButton(
             icon,
             stringResource(tool.labelRes),
             active = armed,
+            activeLabel = stringResource(tool.labelRes),
             glideKey = tool,
             hint = if (armed && configurable) stringResource(R.string.tip_tap_for_settings) else null,
             shortcut = PAGED_TOOL_KEYS[tool],
@@ -598,6 +626,7 @@ internal fun ToolbarIcon(
     icon: ImageVector,
     contentDescription: String,
     active: Boolean = false,
+    activeLabel: String? = null,
     enabled: Boolean = true,
     glideKey: Any? = null,
     hint: String? = null,
@@ -607,6 +636,7 @@ internal fun ToolbarIcon(
     val palette = LocalPalette.current
     val bar = LocalBar.current
     val glide = if (glideKey != null) LocalToolGlide.current else null
+    val showLabel = active && activeLabel != null && !bar.vertical
     val tint by animateColorAsState(
         when {
             !enabled -> palette.disabled.toComposeColor()
@@ -625,22 +655,42 @@ internal fun ToolbarIcon(
     val press by animateFloatAsState(if (pressed) 0.85f else 1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "toolPress")
     Tooltip(contentDescription, hint = hint, shortcut = shortcut) {
         Box(
-            Modifier.size(bar.button).clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+            Modifier
+                .then(
+                    if (showLabel) Modifier.height(bar.button).widthIn(min = bar.button)
+                    else Modifier.size(bar.button),
+                )
+                .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .size(bar.circle)
-                    .then(
-                        if (glide == null || glideKey == null) Modifier
-                        else Modifier.onGloballyPositioned { c ->
-                            glide.row?.let { glide.centers[glideKey] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) }
-                        },
-                    )
-                    .drawBehind { if (fill > 0f) drawCircle(circle.copy(alpha = circle.alpha * fill)) },
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.padding(horizontal = if (showLabel) 4.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(bar.icon).graphicsLayer { scaleX = press; scaleY = press })
+                Box(
+                    Modifier
+                        .size(bar.circle)
+                        .then(
+                            if (glide == null || glideKey == null) Modifier
+                            else Modifier.onGloballyPositioned { c ->
+                                glide.row?.let { glide.centers[glideKey] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) }
+                            },
+                        )
+                        .drawBehind { if (fill > 0f) drawCircle(circle.copy(alpha = circle.alpha * fill)) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(bar.icon).graphicsLayer { scaleX = press; scaleY = press })
+                }
+                if (showLabel) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        activeLabel!!,
+                        color = palette.selectionForeground.toComposeColor(),
+                        fontSize = bar.label,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

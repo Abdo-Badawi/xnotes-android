@@ -51,6 +51,8 @@ enum class ToolbarItem(val id: String) {
     FIT("fit"),
     ZOOM_LOCK("zoom_lock"),
     FULLSCREEN("fullscreen"),
+    /** Switches the floating bar between a horizontal row and a vertical rail. */
+    ORIENTATION("orientation"),
     COLORS("colors"),
 
     /** The second ink colour input customization's alt-write uses; a swatch, not a tool. */
@@ -119,6 +121,25 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         return copy(sections = sections.toMutableList().also { it[sectionIndex] = sec.copy(entries = entries) })
     }
 
+    /** Make [item] visible, adding it to the last section when the stored layout predates it. */
+    fun withItemVisible(item: ToolbarItem): ToolbarLayout {
+        var found = false
+        val next = sections.map { section ->
+            val entries = section.entries.map { entry ->
+                if (entry.item == item) {
+                    found = true
+                    entry.copy(visible = true)
+                } else {
+                    entry
+                }
+            }
+            section.copy(entries = entries)
+        }
+        if (found) return copy(sections = next)
+        if (sections.isEmpty()) return ToolbarLayout(listOf(ToolbarSection(listOf(ToolbarEntry(item)))))
+        return copy(sections = sections.dropLast(1) + sections.last().copy(entries = sections.last().entries + ToolbarEntry(item)))
+    }
+
     /**
      * Move the entry at ([fromSection], [fromIndex]) to ([toSection], [toIndex]), keeping its
      * visibility. The target index is interpreted against the layout after the source is removed.
@@ -182,6 +203,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.CLEAR_WRITINGS to ToolbarItem.ERASER,
             ToolbarItem.CALCULATOR to ToolbarItem.TEXT_BOX,
             ToolbarItem.SECOND_COLOR to ToolbarItem.COLORS,
+            ToolbarItem.ORIENTATION to ToolbarItem.FULLSCREEN,
         )
 
         /**
@@ -192,26 +214,28 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
          */
         val CANVAS_ITEMS: Set<ToolbarItem> = setOf(
             ToolbarItem.HOME, ToolbarItem.TITLE,
-            ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
+            ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
             ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.WAND,
             ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.CALCULATOR,
+            ToolbarItem.CLEAR_WRITINGS,
             ToolbarItem.IMAGE, ToolbarItem.COLORS, ToolbarItem.SECOND_COLOR, ToolbarItem.UNDO, ToolbarItem.REDO,
             ToolbarItem.STYLES, ToolbarItem.INPUT_CUSTOM,
             ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP,
             ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK, ToolbarItem.FULLSCREEN,
+            ToolbarItem.ORIENTATION,
         )
 
         /** Everything the paged bar can hold: the whole enum bar the two canvas-only additions. Insert space is the note bar's alone. */
         val NOTE_ITEMS: Set<ToolbarItem> =
-            ToolbarItem.entries.toSet() - setOf(ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP)
+            ToolbarItem.entries.toSet() - setOf(ToolbarItem.BALLPOINT, ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP)
 
         /** Mirrors the hardcoded bar exactly (see Toolbar.kt) so existing users see no change. */
         val DEFAULT: ToolbarLayout = of(
             listOf(ToolbarItem.HOME, ToolbarItem.TITLE),
             listOf(ToolbarItem.SIDEBAR),
             listOf(
-                ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
+                ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
                 ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
                 ToolbarItem.CLEAR_WRITINGS,
             ),
@@ -222,7 +246,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),
             listOf(ToolbarItem.PAGE_NAV, ToolbarItem.STYLES, ToolbarItem.MARGINS, ToolbarItem.VIEW, ToolbarItem.INPUT_CUSTOM),
             listOf(ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK),
-            listOf(ToolbarItem.FULLSCREEN),
+            listOf(ToolbarItem.FULLSCREEN, ToolbarItem.ORIENTATION),
         )
 
         /**
@@ -232,9 +256,11 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         val COMPACT_DEFAULT: ToolbarLayout = run {
             val shown = listOf(
                 listOf(ToolbarItem.PAGE_NAV),
-                listOf(ToolbarItem.PAN, ToolbarItem.PEN),
+                listOf(ToolbarItem.PEN, ToolbarItem.WAND, ToolbarItem.HIGHLIGHTER),
+                listOf(ToolbarItem.CLEAR_WRITINGS, ToolbarItem.INSERT_SPACE, ToolbarItem.CALCULATOR),
                 listOf(ToolbarItem.COLORS),
-                listOf(ToolbarItem.ERASER),
+                listOf(ToolbarItem.SECOND_COLOR),
+                listOf(ToolbarItem.ORIENTATION),
             ).map { g -> ToolbarSection(g.map { ToolbarEntry(it, true) }) }
             val visibleItems = shown.flatMap { s -> s.entries }.map { it.item }.toSet()
             val extras = ToolbarItem.entries
@@ -246,9 +272,11 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         /** The canvas's floating short row: the same reading/drawing essentials as the paged one. */
         val CANVAS_COMPACT_DEFAULT: ToolbarLayout = run {
             val shown = listOf(
-                listOf(ToolbarItem.PAN, ToolbarItem.PEN, ToolbarItem.BALLPOINT),
+                listOf(ToolbarItem.PEN, ToolbarItem.WAND, ToolbarItem.HIGHLIGHTER),
+                listOf(ToolbarItem.CLEAR_WRITINGS, ToolbarItem.CALCULATOR),
                 listOf(ToolbarItem.COLORS),
-                listOf(ToolbarItem.ERASER),
+                listOf(ToolbarItem.SECOND_COLOR),
+                listOf(ToolbarItem.ORIENTATION),
             ).map { g -> ToolbarSection(g.map { ToolbarEntry(it, true) }) }
             val visibleItems = shown.flatMap { s -> s.entries }.map { it.item }.toSet()
             val extras = ToolbarItem.entries
@@ -261,8 +289,9 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         val CANVAS_DEFAULT: ToolbarLayout = of(
             listOf(ToolbarItem.HOME, ToolbarItem.TITLE),
             listOf(
-                ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
+                ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
                 ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
+                ToolbarItem.CLEAR_WRITINGS,
             ),
             listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO),
             listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.CALCULATOR),
@@ -271,7 +300,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),
             listOf(ToolbarItem.STYLES, ToolbarItem.INPUT_CUSTOM, ToolbarItem.WAYPOINTS, ToolbarItem.MINIMAP),
             listOf(ToolbarItem.ZOOM, ToolbarItem.FIT, ToolbarItem.ZOOM_LOCK),
-            listOf(ToolbarItem.FULLSCREEN),
+            listOf(ToolbarItem.FULLSCREEN, ToolbarItem.ORIENTATION),
         )
 
         private fun of(vararg groups: List<ToolbarItem>): ToolbarLayout =

@@ -21,6 +21,7 @@ import com.xnotes.core.shapes.ShapeKind
 import com.xnotes.core.tools.Tool
 import com.xnotes.core.tools.ToolConfig
 import com.xnotes.core.tools.ToolDefaults
+import com.xnotes.core.tools.ToolbarItem
 import com.xnotes.core.tools.ToolbarLayout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -52,7 +53,7 @@ data class Settings(
     /** The toolbar swatches while the app is dark, and while it is light; slot for slot partners. */
     val toolbarColorsDark: List<Rgba> = InkPalette.dark,
     val toolbarColorsLight: List<Rgba> = InkPalette.light,
-    val toolbarColorCount: Int = 5,
+    val toolbarColorCount: Int = 2,
     val toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
     /** The infinite canvas's own bar. A separate layout because the two hold different items. */
     val canvasToolbarLayout: ToolbarLayout = ToolbarLayout.CANVAS_DEFAULT,
@@ -60,6 +61,10 @@ data class Settings(
     val canvasCompactToolbarLayout: ToolbarLayout = ToolbarLayout.CANVAS_COMPACT_DEFAULT,
     /** The floating bar's short row, edited on its own from Preferences. */
     val compactToolbarLayout: ToolbarLayout = ToolbarLayout.COMPACT_DEFAULT,
+    /** True once the short rows have been migrated to show the orientation button. */
+    val toolbarOrientationDefaulted: Boolean = true,
+    /** True once an older saved eraser has been moved to area mode. */
+    val eraserAreaDefaulted: Boolean = true,
     val activeColor: Int = 0,
     /** The tool armed when the app was last paused, re-armed on the next launch. */
     val lastTool: Tool = Tool.DEFAULT,
@@ -127,6 +132,8 @@ data class Settings(
             .put("canvas_toolbar_layout", toolbarLayoutJson(canvasToolbarLayout))
             .put("canvas_compact_toolbar_layout", toolbarLayoutJson(canvasCompactToolbarLayout))
             .put("compact_toolbar_layout", toolbarLayoutJson(compactToolbarLayout))
+            .put("toolbar_orientation_defaulted", toolbarOrientationDefaulted)
+            .put("eraser_area_defaulted", eraserAreaDefaulted)
             .put("active_color", activeColor)
             .put("last_tool", lastTool.id)
             .put("recent_colors", JSONArray().apply { recentColors.forEach { put(rgbaArr(it)) } })
@@ -163,15 +170,19 @@ data class Settings(
                     toolsObj.optJSONObject(tool.id)?.let { tools[tool] = toolConfig(it, tool) }
                 }
             } else if (o.length() == 0) {
-                // A first launch: the magic pen starts in its Neon style. Anyone with saved
-                // settings (even one written before tool configs existed) keeps their own.
-                tools[Tool.PEN] = ToolDefaults.configFor(Tool.PEN).copy(neon = true)
+                // A first launch keeps the pen plain; the disappearing-ink path forces neon itself.
+                tools[Tool.PEN] = ToolDefaults.configFor(Tool.PEN)
+            }
+            // Sensitivity is fixed at zero for the pen tools now; normalise older saved configs
+            // instead of leaving a thin-at-low-pressure setting the UI can no longer change.
+            for (tool in listOf(Tool.PEN, Tool.BALLPOINT, Tool.CALLIGRAPHY, Tool.SPEED, Tool.TAPER)) {
+                tools[tool]?.let { tools[tool] = it.copy(pressureMinFactor = 1.0) }
             }
             val shape = toolsObj?.optJSONObject("shape")?.let { shapeConfig(it) } ?: ShapeConfig()
 
             val (darkColors, lightColors) = toolbarColors(o)
 
-            return Settings(
+            val loaded = Settings(
                 viewDefaults = o.optJSONObject("view_defaults")
                     ?.let { com.xnotes.platform.ViewSettingsJson.read(it) }
                     // A first launch starts with the product defaults (scrollbar on); a file from
@@ -182,7 +193,7 @@ data class Settings(
                 shapeConfig = shape,
                 toolbarColorsDark = darkColors,
                 toolbarColorsLight = lightColors,
-                toolbarColorCount = o.optInt("toolbar_color_count", 5).coerceIn(1, InkPalette.MAX_SWATCHES),
+                toolbarColorCount = o.optInt("toolbar_color_count", 2).coerceIn(1, InkPalette.MAX_SWATCHES),
                 toolbarLayout = toolbarLayout(o.optJSONObject("toolbar_layout")),
                 canvasToolbarLayout = toolbarLayout(
                     o.optJSONObject("canvas_toolbar_layout"),
@@ -201,6 +212,8 @@ data class Settings(
                     ToolbarLayout.COMPACT_DEFAULT,
                     appendedVisible = false,
                 ),
+                toolbarOrientationDefaulted = o.optBoolean("toolbar_orientation_defaulted", false),
+                eraserAreaDefaulted = o.optBoolean("eraser_area_defaulted", false),
                 activeColor = o.optInt("active_color", 0).coerceIn(0, InkPalette.MAX_SWATCHES - 1),
                 // Only tools the toolbar can arm come back; a transient one (e.g. TEXT_BOX) would
                 // leave the bar showing a tool the user never picked.
@@ -228,6 +241,21 @@ data class Settings(
                 prefs = Preferences.fromJson(o.optJSONObject("prefs")),
                 fingerDrawAutoChecked = o.optBoolean("finger_draw_auto_checked", false),
             )
+            var result = loaded
+            if (!result.toolbarOrientationDefaulted) {
+                result = result.copy(
+                    compactToolbarLayout = result.compactToolbarLayout.withItemVisible(ToolbarItem.ORIENTATION),
+                    canvasCompactToolbarLayout = result.canvasCompactToolbarLayout.withItemVisible(ToolbarItem.ORIENTATION),
+                    toolbarOrientationDefaulted = true,
+                )
+            }
+            if (!result.eraserAreaDefaulted) {
+                result = result.copy(
+                    tools = result.tools + (Tool.ERASER to result.configFor(Tool.ERASER).copy(eraseMode = EraseMode.AREA)),
+                    eraserAreaDefaulted = true,
+                )
+            }
+            return result
         }
 
         /** Each saved role padded or cut to [SwatchRole.COUNT], filling gaps from its defaults. */

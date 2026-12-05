@@ -18,7 +18,7 @@ class ToolbarLayoutTest {
         assertEquals(listOf(ToolbarItem.HOME, ToolbarItem.TITLE), d.sections[0].entries.map { it.item })
         assertEquals(
             listOf(
-                ToolbarItem.PEN, ToolbarItem.BALLPOINT, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
+                ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
                 ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
                 ToolbarItem.CLEAR_WRITINGS,
             ),
@@ -32,7 +32,7 @@ class ToolbarLayoutTest {
             listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.GEOMETRY_TOOLS, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.CALCULATOR, ToolbarItem.MARKUP),
             d.sections[4].entries.map { it.item },
         )
-        assertEquals(listOf(ToolbarItem.FULLSCREEN), d.sections[10].entries.map { it.item })
+        assertEquals(listOf(ToolbarItem.FULLSCREEN, ToolbarItem.ORIENTATION), d.sections[10].entries.map { it.item })
     }
 
     @Test fun aStoredRulerChipBecomesTheGeometryToolsMenu() {
@@ -230,8 +230,12 @@ class ToolbarLayoutTest {
         assertEquals(ToolbarLayout.CANVAS_ITEMS, items.toSet())
         val shown = ToolbarLayout.CANVAS_COMPACT_DEFAULT.visibleSections.flatMap { it.visibleEntries }.map { it.item }
         assertTrue(ToolbarItem.PEN in shown)
-        assertTrue(ToolbarItem.ERASER in shown)
+        assertTrue(ToolbarItem.WAND in shown)
+        assertTrue(ToolbarItem.HIGHLIGHTER in shown)
+        assertTrue(ToolbarItem.CLEAR_WRITINGS in shown)
+        assertTrue(ToolbarItem.CALCULATOR in shown)
         assertTrue(ToolbarItem.COLORS in shown)
+        assertTrue(ToolbarItem.SECOND_COLOR in shown)
         assertTrue(ToolbarItem.PAGE_NAV !in items)
     }
 
@@ -291,10 +295,15 @@ class ToolbarLayoutTest {
         assertEquals(
             listOf(
                 ToolbarItem.PAGE_NAV,
-                ToolbarItem.PAN,
                 ToolbarItem.PEN,
+                ToolbarItem.WAND,
+                ToolbarItem.HIGHLIGHTER,
+                ToolbarItem.CLEAR_WRITINGS,
+                ToolbarItem.INSERT_SPACE,
+                ToolbarItem.CALCULATOR,
                 ToolbarItem.COLORS,
-                ToolbarItem.ERASER,
+                ToolbarItem.SECOND_COLOR,
+                ToolbarItem.ORIENTATION,
             ),
             visible,
         )

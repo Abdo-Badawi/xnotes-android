@@ -864,8 +864,7 @@
         { label: '4 unknowns', k: '4', act: pick('sim', 4) }], { one: true })) },
       { label: 'Polynomial', act: () => push(new MenuScreen('Polynomial Degree', [
         { label: 'ax²+bx+c', k: '2', act: pick('poly', 2) },
-        { label: 'ax³+bx²+cx+d', k: '3', act: pick('poly', 3) },
-        { label: 'ax⁴+bx³+cx²+dx+e', k: '4', act: pick('poly', 4) }], { one: true })) }
+        { label: 'ax³+bx²+cx+d', k: '3', act: pick('poly', 3) }], { one: true })) }
     ], { one: true });
   }
   // Exact roots of ax²+bx+c as [{v, im?, h}] (largest real root first), or null.
@@ -1579,11 +1578,15 @@
   // Some Android WebViews resolve viewport units (vh) to 0. Derive the display height
   // from innerHeight in pixels so the LCD always has a visible, size-appropriate height.
   function syncLcdHeight() {
-    const h = Math.max(140, Math.min(250, Math.round((window.innerHeight || 0) * 0.24)));
-    document.documentElement.style.setProperty('--lcd-height', h + 'px');
+    const app = document.getElementById('app');
+    const w = Math.max(1, app ? app.clientWidth : (window.innerWidth || 0));
+    const h = Math.max(1, app ? app.clientHeight : (window.innerHeight || 0));
+    const px = Math.max(112, Math.min(250, Math.round(Math.min(w * 0.34, h * 0.26))));
+    document.documentElement.style.setProperty('--lcd-height', px + 'px');
   }
   syncLcdHeight();
   window.addEventListener('resize', syncLcdHeight);
+  if (window.ResizeObserver) new ResizeObserver(syncLcdHeight).observe(document.getElementById('app'));
 
   // ------------------------------------------------------------ boot
   buildKeys();

@@ -239,10 +239,10 @@ private const val COMPACT_WIDTH_DP = 600
 /** Open/close animation duration for the sidebar drawer/pane and its scrim. */
 private const val SIDEBAR_ANIM_MS = 150
 
-private val SIDEBAR_WIDTH = 264.dp
-private val RAIL_WIDTH = 80.dp
+private val SIDEBAR_WIDTH = 236.dp
+private val RAIL_WIDTH = 72.dp
 private val PANE_GUTTER = 16.dp
-private val DRAWER_WIDTH = 296.dp
+private val DRAWER_WIDTH = 264.dp
 
 /**
  * The home-first layout: the explorer (or Preferences) fills the screen beside the sidebar. Wide
@@ -444,7 +444,14 @@ private class SidebarNav(
 @Composable
 private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: () -> Unit) {
     val palette = LocalPalette.current
-    Column(modifier.fillMaxHeight().background(palette.panel.toComposeColor()).padding(vertical = 12.dp)) {
+    val shape = MaterialTheme.shapes.extraLarge
+    Box(modifier.fillMaxHeight().padding(horizontal = 6.dp, vertical = 8.dp)) {
+    Column(
+        Modifier.fillMaxSize().clip(shape)
+            .background(palette.paper.toComposeColor())
+            .border(1.dp, palette.border.toComposeColor().copy(alpha = 0.55f), shape)
+            .padding(vertical = 10.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -490,14 +497,20 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
         Command(XnotesIcons.sliders, stringResource(R.string.preferences), selected = nav.view == BackstageView.PREFERENCES) { nav.onSelectView(BackstageView.PREFERENCES) }
         Command(XnotesIcons.info, stringResource(R.string.about), selected = nav.view == BackstageView.ABOUT) { nav.onSelectView(BackstageView.ABOUT) }
     }
+    }
 }
 
 /** The sidebar collapsed to icons on wide screens; its menu button expands it back. */
 @Composable
 private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> Unit) {
     val palette = LocalPalette.current
+    val shape = MaterialTheme.shapes.extraLarge
+    Box(modifier.fillMaxHeight().padding(horizontal = 4.dp, vertical = 8.dp)) {
     Column(
-        modifier.fillMaxHeight().background(palette.panel.toComposeColor()).padding(vertical = 12.dp),
+        Modifier.fillMaxSize().clip(shape)
+            .background(palette.paper.toComposeColor())
+            .border(1.dp, palette.border.toComposeColor().copy(alpha = 0.55f), shape)
+            .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Tooltip(stringResource(R.string.expand_sidebar), side = TipSide.RIGHT) {
@@ -525,6 +538,7 @@ private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> U
         if (nav.trashCount >= 0) RailItem(XnotesIcons.trash, stringResource(R.string.trash), selected = nav.view == BackstageView.TRASH) { nav.onSelectView(BackstageView.TRASH) }
         RailItem(XnotesIcons.sliders, stringResource(R.string.preferences), selected = nav.view == BackstageView.PREFERENCES) { nav.onSelectView(BackstageView.PREFERENCES) }
         RailItem(XnotesIcons.info, stringResource(R.string.about), selected = nav.view == BackstageView.ABOUT) { nav.onSelectView(BackstageView.ABOUT) }
+    }
     }
 }
 
@@ -616,7 +630,7 @@ private fun RailItem(icon: ImageVector, label: String, selected: Boolean = false
     val pill = MaterialTheme.shapes.large
     val item = @Composable {
         Column(
-            Modifier.width(RAIL_WIDTH).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(top = if (labelled) 6.dp else 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(top = if (labelled) 6.dp else 8.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(

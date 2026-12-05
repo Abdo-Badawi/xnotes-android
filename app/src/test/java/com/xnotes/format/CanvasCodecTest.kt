@@ -190,7 +190,7 @@ class CanvasCodecTest {
         assertTrue(back.isEmpty)
         assertNull(back.lastView)
         assertTrue(back.waypoints.isEmpty())
-        assertEquals(PagePattern.GRID, back.background.pattern)
+        assertEquals(PagePattern.NONE, back.background.pattern)
     }
 
     @Test fun lockedItemsSurviveARoundTrip() {
@@ -317,7 +317,7 @@ class CanvasCodecTest {
         val ballpoint = back.items[6] as Stroke
         assertEquals(2.5, ballpoint.config.baseWidth, 1e-9)
         assertTrue(ballpoint.config.pressureEnabled)
-        assertEquals(0.50, ballpoint.config.pressureMinFactor, 1e-9)
+        assertEquals(1.0, ballpoint.config.pressureMinFactor, 1e-9)
     }
 
     @Test fun ballpointSettingsSurviveASave() {
@@ -559,12 +559,12 @@ class CanvasCodecTest {
         assertEquals(ToolConfig().baseWidth, s.config.baseWidth, 1e-9)
         assertTrue(s.samples.isEmpty())
         assertEquals(150, doc.dpi)
-        assertEquals(PagePattern.GRID, doc.background.pattern)
+        assertEquals(PagePattern.NONE, doc.background.pattern)
     }
 
     @Test fun anUnknownBackgroundPatternFallsBackToTheDefault() {
         val doc = readManifest("""{"format":"xcanvas","background":{"pattern":"hexagons"},"items":[]}""")
-        assertEquals(PagePattern.GRID, doc.background.pattern)
+        assertEquals(PagePattern.NONE, doc.background.pattern)
     }
 
     @Test fun malformedWaypointsAreDroppedNotFatal() {

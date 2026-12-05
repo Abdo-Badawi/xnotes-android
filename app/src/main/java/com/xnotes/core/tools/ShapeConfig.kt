@@ -26,7 +26,7 @@ data class ShapeConfig(
     /** Neon glow: a luminous halo + white-hot core on the shape's outline. */
     val neon: Boolean = false,
     /** Glow intensity in [0, 1] (halo size + brightness); used only when [neon]. */
-    val neonStrength: Double = 0.6,
+    val neonStrength: Double = 0.8,
     /** Dashed outline: dash/gap run lengths in content px; used only when [dashed]. */
     val dashed: Boolean = false,
     val dashLength: Double = 10.0,

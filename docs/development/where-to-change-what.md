@@ -8,7 +8,7 @@ files, then verify against the implementation.
 | Add/modify an ink tool | `core/tools/Tool.kt`, `core/tools/ToolConfig.kt`, `canvas/InteractionController.kt`, `ui/Toolbar.kt`, `ui/Popups.kt` | `ui/Labels.kt`, `core/tools/ToolConfig.kt` (`ToolDefaults`), `ui/InfiniteToolbar.kt`, `ui/InfiniteInteraction.kt` |
 | Toolbar placement/visibility | `core/tools/ToolbarLayout.kt`, `ui/ToolbarCustomizer.kt`, `ui/PreferencesPane.kt` | `ui/Toolbar.kt`, `ui/InfiniteToolbar.kt`, `settings/Settings.kt` |
 | Add a toolbar action/menu | `core/tools/ToolbarLayout.kt`, `ui/Toolbar.kt` | `ui/InfiniteToolbar.kt`, `ui/ToolbarCustomizer.kt`, `ui/Labels.kt`, icons |
-| Geometry guide/tool change | `canvas/GeometryTools.kt`, `canvas/Ruler.kt`, `ui/GeometryToolsMenu.kt` | `canvas/InteractionController.kt`, `ui/InfiniteInteraction.kt`, `ui/CanvasRulerOverlay.kt`, `ui/InfiniteEditor.kt`, `ui/Editor.kt` |
+| Geometry guide/tool change | `canvas/GeometryTools.kt`, `canvas/geometry/*`, `canvas/Ruler.kt`, `ui/GeometryToolsMenu.kt` | `canvas/InteractionController.kt`, `ui/InfiniteInteraction.kt`, `ui/CanvasRulerOverlay.kt`, `ui/InfiniteEditor.kt`, `ui/Editor.kt`, `canvas/geometry/*Test` |
 | Change paged page layout | `canvas/CanvasState.kt` (`relayout`, `rowRanges`, transforms) | `canvas/CanvasView.kt`, `canvas/ViewSettings.kt`, tests in `canvas/*LayoutTest` |
 | Change paged drawing order | `canvas/CanvasView.kt` (`onDraw`) | `canvas/CanvasState.kt` (cache layers), `canvas/InteractionController.kt` (`drawOverlay`) |
 | Add/modify page cache | `canvas/CanvasState.kt`, `canvas/InkGrid.kt` | `canvas/CanvasView.kt`, `canvas/WetInkCache.kt`, cache tests |

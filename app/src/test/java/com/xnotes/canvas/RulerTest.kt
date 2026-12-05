@@ -72,7 +72,7 @@ class RulerTest {
     @Test fun hitButton() {
         val r = ruler()
         val centers = r.buttonCenters()
-        assertEquals(2, centers.size)
+        assertEquals(3, centers.size)
         val (btn, at) = centers[0]
         assertEquals(btn, r.hitButton(at, r.buttonRadiusPx()))
         assertNull(r.hitButton(Pt(100.0, 200.0), r.buttonRadiusPx()))

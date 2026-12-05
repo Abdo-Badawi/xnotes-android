@@ -3,7 +3,7 @@
 Status: **Verified** against `core/tools/Tool.kt`, `core/tools/ToolConfig.kt`,
 `core/tools/ToolbarLayout.kt`, `ui/Toolbar.kt`, `ui/InfiniteToolbar.kt`,
 `ui/ToolbarCustomizer.kt`, `ui/Popups.kt`, `canvas/Ruler.kt`, `canvas/GeometryTools.kt`,
-`ui/GeometryToolsMenu.kt`, and both interaction controllers.
+`canvas/geometry/*`, `ui/GeometryToolsMenu.kt`, and both interaction controllers.
 
 ## Tool model
 
@@ -23,6 +23,13 @@ provides factory defaults. `ToolDefaults.persistedTools` is the set saved in set
 Tool configs are merged: `Settings.configFor(tool)` = saved config or `ToolDefaults`. A style tuned
 on the infinite canvas is pushed back to the paged config so both surfaces share one pen definition.
 
+The pen tools (pen, ballpoint, calligraphy, speed, taper) now use sensitivity **0**
+(`pressureMinFactor = 1.0`); older saved configs are normalised on load, the sensitivity slider is
+no longer shown, and pressure remains available as a toggle. Neon defaults to **80 %** intensity,
+and the disappearing-ink/magic-wand path forces neon on (using the default when the pen was not
+already neon). `Tool.BALLPOINT` and its persisted id remain for old files, but the tool is no longer
+offered by the wheel, default toolbars or customiser.
+
 ## Toolbar model and persistence
 
 `ToolbarItem` (`core/tools/ToolbarLayout.kt`) is an atomic movable/hideable toolbar element.
@@ -32,7 +39,7 @@ Current persisted ids:
 home, title, sidebar, pen, ballpoint, dashed, calligraphy, speed, taper, highlighter,
 eraser, clear_writings, pan, select, lasso, screenshot, wand, tape, shape, ruler,
 text, text_box, calculator, markup, image, undo, redo, page_nav, styles, margins,
-view, zoom, fit, zoom_lock, fullscreen, colors, second_color, waypoints, minimap,
+view, zoom, fit, zoom_lock, fullscreen, orientation, colors, second_color, waypoints, minimap,
 input_custom, insert_space
 ```
 
@@ -49,13 +56,17 @@ Important id details:
 Default layouts:
 
 - `ToolbarLayout.DEFAULT` — full paged bar.
-- `COMPACT_DEFAULT` — paged floating short row; five visible, every other `NOTE_ITEMS` entry
-  hidden but offered.
+- `COMPACT_DEFAULT` — paged floating short row: page navigation; pen/wand/highlighter;
+  clear-writings/insert-space/calculator; colours; second colour. Every other `NOTE_ITEMS` entry is
+  present but hidden.
 - `CANVAS_DEFAULT` — full infinite bar.
-- `CANVAS_COMPACT_DEFAULT` — infinite short row; canvas-added items hidden until enabled.
+- `CANVAS_COMPACT_DEFAULT` — same short-row grouping without page navigation or insert space;
+  canvas-added items hidden until enabled.
 
 `NOTE_ITEMS` and `CANVAS_ITEMS` are the allowed sets per surface. A layout from the other surface
-is dropped rather than drawn as a dead chip.
+is dropped rather than drawn as a dead chip. `BALLPOINT` is intentionally excluded from both
+allowed sets and from the default layouts; the enum/id and old `INSERT_AFTER` anchor stay only for
+backward-compatible reading of old files.
 
 ### Loading stored layouts
 
@@ -78,8 +89,13 @@ The customizer (`ui/ToolbarCustomizer.kt` + Preferences) edits the same model an
 
 - Paged: `ui/Toolbar.kt` `Toolbar` / `ToolbarItemView`; config popups in `ui/Popups.kt`.
 - Infinite: `ui/InfiniteToolbar.kt`, drawing tools from `CANVAS_*` layouts.
-- Shared visual pieces: `ToolbarIcon`, `ToolButton`, `Separator`, `ToolbarFrame`,
+- Shared visual pieces: `ToolbarIcon`, `ToolButton`, `ToolbarGroup`, `Separator`, `ToolbarFrame`,
   `ThreeStateToolbar`, `Tooltip`, `LocalBar`/`LocalToolbarLook`.
+- The Studio Dock treatment wraps each visible layout section in a soft rounded `ToolbarGroup`,
+  gives the armed tool a short text label, and lets the whole floating bar act as its drag target.
+- `ToolbarItem.ORIENTATION` (id `orientation`) flips the floating bar between a horizontal row and
+  a vertical rail, keeping it in the same quadrant. It is present in both the full and short
+  default bars and in the toolbar customiser, which is where Preferences edits it.
 - The armed tool glides via `ToolGlide`/`toolGlide`; tool buttons report centers.
 
 `SECOND_COLOR` is rendered only when
@@ -88,27 +104,71 @@ layout. It opens the same `ColorPickerPopup` as before.
 
 ## Geometry tools
 
-The standalone Ruler button is now the **Geometry Tools** menu.
+The standalone Ruler button is the **Geometry Tools** menu. It remains a set of visibility toggles;
+geometry instruments are screen-space overlays that coexist with the armed tool and never become a
+`Tool` entry.
 
 - `ui/GeometryToolsMenu.kt` (`GeometryToolsButton`) opens a `DropdownMenu` with four rows.
 - `canvas/GeometryTools.kt`:
   - `GeometryToolKind` ids: `ruler`, `compass`, `protractor`, `set_square`.
-  - `GeometryGuide` is a finite screen-space guide with `center`, `angleRad`, `sizePx`.
-    - compass: radius = size,
-    - protractor: radius = size, half-circle arc,
-    - set square: right angle at center, legs along direction/normal.
-  - Handles: center (move), radius (resize), rotate (except compass). Only handles take touches,
-    never the guide body, so writing over a guide still draws.
+  - `SetSquareProfile`: `SQUARE_45` and `TRIANGLE_30_60` (the latter's long leg is `size *
+    sqrt(3)` and hypotenuse `2 * size`).
+  - `GeometryGuide` is a finite screen-space guide with `center`, `angleRad`, `sizePx`,
+    `measureAngleRad`, `profile` and position/angle/size locks.
+    - compass: radius = size; radial ring snap; the centre pivot and radius arm are the protected
+      body (the transparent disc is not blocked); a live radius readout uses the ruler's
+      viewport-to-content centimetre calibration. It exposes the centre pivot (move), the
+      radius/resize grip, a pencil-tip grip, and rotate/close grips. Dragging the pencil tip sweeps
+      it around the fixed centre at a constant radius and builds one real `Stroke` of the generated
+      arc/circle, committed through the normal stroke/undo/persistence pipeline,
+    - protractor: radius = size, half-circle arc, baseline plus a draggable measuring arm whose
+      readout is the smaller angle in `[0, 180]` degrees; baseline/arc edge snap; the semicircular
+      body is protected,
+    - set square: right angle at center, short leg along direction and long leg along normal; all
+      three edges have cm ticks/labels and edge snapping; the triangular body is protected. Tick
+      lengths, fonts, label offsets and angle markings scale with the triangle, with readable
+      clamps, and labels sit outside the edges.
+  - Only handles take touches, never the guide body, so writing over a guide still draws.
+  - Every finite guide has a rotate grip and a close grip placed beside it, near the body. The
+    close grip hides the instrument without changing any document state; the rotate grip turns it.
+  - Rotation honours the grabbed handle's angular offset, so a grip that is not on `direction()`
+    no longer jumps to the finger on the first move.
+- `canvas/geometry/GeometryMath.kt`: pure rotation, angle normalization, projection, hit tests and
+  arc sampling shared by both surfaces.
+- `canvas/geometry/GeometrySession.kt`: the shared handle gesture state machine. Hit priority is
+  pencil, rotate, close, measure, resize, then move, topmost guide first. A second pointer during a
+  guide drag translates/rotates/scales that guide (respecting locks) instead of starting a canvas
+  pinch.
+- `canvas/geometry/CompassDrawing.kt`: shared unwrapped-angle sweep for the compass pencil drag. It
+  locks direction, clamps to one full turn, emits smooth intermediate angles, and lets each adapter
+  build/commit a normal `Stroke`.
+- `canvas/geometry/GeometryPaintModel.kt`: the surface-independent primitives, ticks, labels and
+  handles. It is cached on the guide until its pose or the dpi/zoom/density changes, so idle frames
+  do not rebuild it.
 - `canvas/Ruler.kt` remains the infinite-band straightedge with magnetic edge snapping, position
-  and angle locks, rotation handles and cm/mm graduations.
-- Paged rendering/input: `InteractionController.drawGeometryGuide`, `handleGeometryGuideDown`,
-  `PointerMode.GUIDE_MOVE/RESIZE/ROTATE`; the ruler keeps its original `RULER_*` modes and magnet.
-- Infinite rendering/input: `ui/CanvasRulerOverlay.kt` draws guides, `InfiniteInteraction`
-  handles the same guide modes; `InfiniteEditor` owns `compass`/`protractor`/`setSquare`.
+  and angle locks, rotation handles, a close button, and cm/mm graduations. Both surfaces also
+  support a two-finger ruler transform and the live snap-length readout.
+- Paged rendering/input: `InteractionController.drawGeometryGuide` consumes the paint model;
+  `handleGeometryGuideDown` delegates to `GeometrySession`; modes are `GUIDE_MOVE`, `GUIDE_RESIZE`,
+  `GUIDE_ROTATE`, `GUIDE_MEASURE`, `GUIDE_TRANSFORM`. The ruler keeps its original `RULER_*` modes.
+- Infinite rendering/input: `ui/CanvasRulerOverlay.kt` draws the same paint model; `InfiniteInteraction`
+  uses the same session; `InfiniteEditor` owns `compass`/`protractor`/`setSquare`.
+- Both surfaces run the shared finite-guide magnet from `magnetize(...)`. It is shape-aware and
+  segment-aware, not just per-sample: `GeometryGuide.clipStrokeSegment` clips the whole previous →
+  current stroke segment at the first entry into the protected body. The protractor half-disc,
+  set-square triangle, and compass centre/arm therefore cannot be entered or crossed even by a fast
+  pointer jump. The compass ring, protractor baseline/arc, and set-square edges remain the intended
+  drawing edges. Engagement is sticky per edge, like the ruler: ink stays on the engaged edge until
+  the pen leaves the protected body and retreats beyond the 12 dp band. The ruler magnet is tried
+  first.
 - Menu and toolbar active state are refreshed through `Editor.geometryTick` /
-  `InfiniteEditor.geometryTick`.
+  `InfiniteEditor.geometryTick`; closing a guide from its own grip calls the same refresh path.
 
-Tests: `canvas/RulerTest.kt`, `canvas/GeometryGuideTest.kt`.
+Geometry pose and visibility are still **transient runtime state**, not persisted in settings or the
+document. Only `ToolbarItem.GEOMETRY_TOOLS` (id `ruler`) is persisted.
+
+Tests: `canvas/RulerTest.kt`, `canvas/GeometryGuideTest.kt`, and
+`canvas/geometry/GeometryMathTest.kt`, `GeometrySessionTest.kt`, `GeometryPaintModelTest.kt`, `CompassDrawingTest.kt`.
 
 ## Adding a new tool or toolbar item
 
@@ -134,12 +194,12 @@ New **ToolbarItem** (menu/action, not a tool):
 New **geometry guide**:
 
 1. Add a `GeometryToolKind` id and label.
-2. Extend `GeometryGuide` geometry/handles and `placeDefault`.
-3. Add rendering in `InteractionController.drawGeometryGuide` and
-   `CanvasRulerOverlay.drawGeometryGuide`.
+2. Extend `GeometryGuide` geometry/handles/snap and `placeDefault`.
+3. Add primitives to `canvas/geometry/GeometryPaintModel.kt`; both `InteractionController` and
+   `CanvasRulerOverlay` consume that model, so there is no second renderer to edit.
 4. Wire `Editor.geometryVisible/toggleGeometryTool` and
    `InfiniteEditor.geometryVisible/toggleGeometryTool`.
-5. Add JVM tests for hit-testing/geometry under `canvas/GeometryGuideTest.kt`.
+5. Add JVM tests for the model, session and paint primitives under `canvas/geometry/`.
 
 ## Regression risks
 

@@ -15,7 +15,7 @@ import java.util.IdentityHashMap
  * page level below the document, so every field carries a real value.
  */
 data class CanvasBackground(
-    val pattern: PagePattern = PagePattern.GRID,
+    val pattern: PagePattern = PagePattern.NONE,
     val patternColor: Rgba = DEFAULT_PATTERN_COLOR,
     /** Pattern period in content pixels, at the canvas's base scale. */
     val spacing: Double = PageStyle.DEFAULT_SPACING,

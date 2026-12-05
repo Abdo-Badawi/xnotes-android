@@ -19,7 +19,7 @@ Status labels used throughout:
    stroke commit lifecycle, stylus/palm handling.
 4. [`infinite-canvas.md`](infinite-canvas.md) — GL renderer, mesh pipeline, viewport, scene.
 5. [`tools-toolbar-geometry.md`](tools-toolbar-geometry.md) — tools, toolbar customization,
-   persisted ids, ruler and geometry guides.
+   persisted ids, ruler and geometry instruments (shared maths/paint model).
 6. [`settings-and-persistence.md`](settings-and-persistence.md) — settings JSON, toolbar layouts,
    document formats, migration rules.
 7. [`text-templates-media.md`](text-templates-media.md) — typed flow, templates, images, audio.

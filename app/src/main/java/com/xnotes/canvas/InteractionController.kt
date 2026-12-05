@@ -6,6 +6,12 @@ import android.os.Looper
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
+import com.xnotes.canvas.geometry.CompassDrawing
+import com.xnotes.canvas.geometry.GeometryDrag
+import com.xnotes.canvas.geometry.GeometryPaintModel
+import com.xnotes.canvas.geometry.GeometrySession
+import com.xnotes.canvas.geometry.PaintHandleKind
+import com.xnotes.canvas.geometry.PaintRole
 import com.xnotes.core.geometry.Affine
 import com.xnotes.core.geometry.Geometry
 import com.xnotes.core.geometry.Obb
@@ -102,7 +108,8 @@ import com.xnotes.core.model.sourcePoint
 /** The pointer state machine modes (spec 06 §1). */
 enum class PointerMode {
     IDLE, DRAW, ERASE, BAND, LASSO_DRAW, SHOT, SHAPE, MOVE, RESIZE, TRANSFORM, PAN, PINCH, FLOW_TEXT,
-    TEXT_DRAG, RULER_MOVE, RULER_TRANSFORM, RULER_ROTATE, GUIDE_MOVE, GUIDE_RESIZE, GUIDE_ROTATE, PDF_TEXT, VERTEX, POLYGON, CONNECT, JOINT, SLIDE, TAPE, ROOM,
+    TEXT_DRAG, RULER_MOVE, RULER_TRANSFORM, RULER_ROTATE, GUIDE_MOVE, GUIDE_RESIZE, GUIDE_ROTATE,
+    GUIDE_MEASURE, GUIDE_TRANSFORM, COMPASS_DRAW, PDF_TEXT, VERTEX, POLYGON, CONNECT, JOINT, SLIDE, TAPE, ROOM,
     ROOM_BUTTON,
 }
 
@@ -178,6 +185,8 @@ class InteractionController(
     private val onAddPageAtEnd: () -> Unit = {},
     /** A short haptic tick (e.g. the overscroll pull crossed the add-page threshold). */
     private val onHaptic: () -> Unit = {},
+    /** A guide was hidden from its own close grip; refresh chrome that reads geometry visibility. */
+    private val onGeometryChanged: () -> Unit = {},
 ) {
     /** Whether the system clipboard currently holds an image (provided by the host). */
     var clipboardHasImage: () -> Boolean = { false }
@@ -371,8 +380,7 @@ class InteractionController(
     val protractor = GeometryGuide(GeometryToolKind.PROTRACTOR)
     val setSquare = GeometryGuide(GeometryToolKind.SET_SQUARE)
     private val geometryGuides = listOf(compass, protractor, setSquare)
-    private var activeGuide: GeometryGuide? = null
-    private var guideGrabOffset = Pt.ZERO
+    private val geometrySession = GeometrySession()
 
     private var rulerGrabOffset = Pt.ZERO            // ruler.center − grab point, for 1-finger move
     private var rulerXformStartCentroid = Pt.ZERO    // two-finger transform anchors
@@ -386,6 +394,17 @@ class InteractionController(
     private var snapRunStartEdge: Pt? = null         // start of the current engaged run, on the edge (viewport)
     private var snapCurrentEdge: Pt? = null          // current point on the edge (viewport)
     private var snapPenViewport: Pt? = null          // actual (unprojected) pen, for readout placement
+    private var guideSnapGuide: GeometryGuide? = null // finite guide the ink is currently riding
+    private var guideSnapFeature = -1                 // which edge/ring of that guide is engaged
+    private var guideSnapPrev: Pt? = null             // last point actually drawn (viewport)
+
+    // Compass drawing: one live Stroke built from the pencil-tip sweep, committed on lift.
+    private var compassStroke: Stroke? = null
+    private var compassPageIndex = -1
+    private var compassDrawing: CompassDrawing? = null
+    private var compassGuide: GeometryGuide? = null
+    private var compassStartTimeMs = 0L
+    private var compassLastRelMs = 0.0
 
     // MAGIC WAND (ephemeral "disappearing ink"; no model/undo/cache/save state)
     private var wandMode = false
@@ -675,7 +694,7 @@ class InteractionController(
         if (g.visible && !g.initialized) {
             g.placeDefault(state.viewportW.toDouble(), state.viewportH.toDouble(), state.devicePxPerDp)
         }
-        if (!g.visible && activeGuide === g) activeGuide = null
+        if (!g.visible && geometrySession.active === g) geometrySession.cancel()
         requestRender()
     }
 
@@ -927,8 +946,10 @@ class InteractionController(
                 when (btn) {
                     RulerButton.LOCK_POS -> ruler.lockPosition = !ruler.lockPosition
                     RulerButton.LOCK_ANGLE -> ruler.lockAngle = !ruler.lockAngle
+                    RulerButton.CLOSE -> ruler.visible = false
                 }
                 mode = PointerMode.IDLE
+                onGeometryChanged()
                 requestRender()
                 return
             }
@@ -952,7 +973,13 @@ class InteractionController(
 
         // The finite geometry guides take a press only on their handles, so ink can be written
         // over their body without the guide stealing the stroke.
-        if (handleGeometryGuideDown(Pt(vx, vy), state.devicePxPerDp)) return
+        if (handleGeometryGuideDown(Pt(vx, vy), state.devicePxPerDp, e.eventTime)) {
+            if (mode == PointerMode.COMPASS_DRAW) {
+                drawingPointerId = e.getPointerId(0)
+                drawingIsStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS
+            }
+            return
+        }
 
         // Taken before a draft is finished below, since that selects its polygon.
         val selected = hasSelection
@@ -1071,6 +1098,16 @@ class InteractionController(
             return
         }
         if (mode == PointerMode.RULER_ROTATE) return // handle-drag rotation ignores extra fingers
+        if (mode == PointerMode.COMPASS_DRAW) {
+            // A second finger cancels the generated arc and becomes a pinch, like a normal stroke.
+            endCompassDraw(false)
+        }
+        // A second finger on a guide being dragged transforms it instead of pinch-zooming.
+        if (geometrySession.isActive() && e.pointerCount >= 2) {
+            beginGuideTransform(e)
+            return
+        }
+        if (isGuideMode()) return
         // A provisional unmatched finger is the pre-Phase-1 finger draw: a second pointer abandons
         // it and starts a pinch from the two current positions. A matched Write or a real stylus
         // keeps ignoring the second pointer, as it always has. A recorded Pan still wins over the
@@ -1089,6 +1126,9 @@ class InteractionController(
                 snapRunStartEdge = null
                 snapCurrentEdge = null
                 snapPenViewport = null
+                guideSnapGuide = null
+                guideSnapFeature = -1
+                guideSnapPrev = null
                 beginPinch(e)
                 return
             }
@@ -1185,9 +1225,12 @@ class InteractionController(
             PointerMode.RULER_MOVE -> { ruler.center = Pt(vx, vy) + rulerGrabOffset; requestRender() }
             PointerMode.RULER_TRANSFORM -> updateRulerTransform(e)
             PointerMode.RULER_ROTATE -> updateRulerRotate(e)
-            PointerMode.GUIDE_MOVE -> updateGuideMove(Pt(vx, vy))
-            PointerMode.GUIDE_RESIZE -> updateGuideResize(Pt(vx, vy))
-            PointerMode.GUIDE_ROTATE -> updateGuideRotate(Pt(vx, vy))
+            PointerMode.GUIDE_MOVE -> updateGuideDrag(Pt(vx, vy))
+            PointerMode.GUIDE_RESIZE -> updateGuideDrag(Pt(vx, vy))
+            PointerMode.GUIDE_ROTATE -> updateGuideDrag(Pt(vx, vy))
+            PointerMode.GUIDE_MEASURE -> updateGuideDrag(Pt(vx, vy))
+            PointerMode.GUIDE_TRANSFORM -> updateGuideTransform(e)
+            PointerMode.COMPASS_DRAW -> extendCompassDraw(Pt(vx, vy), e.eventTime)
             PointerMode.ERASE -> eraseAt(vx, vy)
             PointerMode.BAND -> extendBand(content)
             PointerMode.LASSO_DRAW -> extendLasso(content)
@@ -1226,6 +1269,12 @@ private fun handlePointerUp(e: MotionEvent) {
             } else {
                 mode = PointerMode.IDLE
             }
+            requestRender()
+            return
+        }
+        if (mode == PointerMode.GUIDE_TRANSFORM) {
+            geometrySession.up()
+            mode = PointerMode.IDLE
             requestRender()
             return
         }
@@ -1362,6 +1411,9 @@ private fun handlePointerUp(e: MotionEvent) {
         snapRunStartEdge = null
         snapCurrentEdge = null
         snapPenViewport = null
+        guideSnapGuide = null
+        guideSnapFeature = -1
+        guideSnapPrev = null
         drawingPointerId = -1
         drawingIsStylus = false
         strokeStartTimeMs = 0L
@@ -1373,6 +1425,11 @@ private fun handlePointerUp(e: MotionEvent) {
     }
 
     private fun handleUp(e: MotionEvent) {
+        if (mode == PointerMode.COMPASS_DRAW) {
+            endCompassDraw(true)
+            mode = PointerMode.IDLE
+            return
+        }
         cancelLongPress()
         val idx = e.findPointerIndex(drawingPointerId).coerceAtLeast(0)
         val content = state.viewportToContent(Pt(e.getX(idx).toDouble(), e.getY(idx).toDouble()))
@@ -1460,8 +1517,9 @@ private fun handlePointerUp(e: MotionEvent) {
             PointerMode.RULER_MOVE -> { mode = PointerMode.IDLE; requestRender() }
             PointerMode.RULER_TRANSFORM -> { mode = PointerMode.IDLE; requestRender() }
             PointerMode.RULER_ROTATE -> { mode = PointerMode.IDLE; requestRender() }
-            PointerMode.GUIDE_MOVE, PointerMode.GUIDE_RESIZE, PointerMode.GUIDE_ROTATE -> {
-                activeGuide = null
+            PointerMode.GUIDE_MOVE, PointerMode.GUIDE_RESIZE, PointerMode.GUIDE_ROTATE,
+            PointerMode.GUIDE_MEASURE -> {
+                geometrySession.up()
                 mode = PointerMode.IDLE
                 requestRender()
             }
@@ -1519,8 +1577,19 @@ private fun handlePointerUp(e: MotionEvent) {
             )
         }
         val straight = drawTool == Tool.HIGHLIGHTER && cfg.straightLine
+        // Disappearing ink is always neon; the pen does not have to have Neon switched on.
+        val wandNeon = wandMode && drawTool.isStroke &&
+            drawTool != Tool.HIGHLIGHTER && drawTool != Tool.DASHED
+        val strokeCfg = if (wandNeon) {
+            cfg.copy(
+                neon = true,
+                neonStrength = if (cfg.neon) cfg.neonStrength else ToolConfig.DEFAULT_NEON_STRENGTH,
+            )
+        } else {
+            cfg
+        }
         val stroke = Stroke(
-            drawTool, cfg, speedScale = speedScale, straight = straight,
+            drawTool, strokeCfg, speedScale = speedScale, straight = straight,
             smoothScale = smoothScaleFor(state.zoom),
         )
         // Live until pen-up, so lift-time rules (the calligraphy dot swell) can't fire mid-draw.
@@ -1532,11 +1601,14 @@ private fun handlePointerUp(e: MotionEvent) {
             fadeAlpha = 1.0
             scheduleFade()
         }
-        // Ruler magnet: reset per-stroke engagement, then snap the first sample if it lands in the zone.
+        // Ruler/guide magnet: reset per-stroke engagement, then snap the first sample if it lands in the zone.
         snapEngaged = false
         snapRunStartEdge = null
         snapCurrentEdge = null
         snapPenViewport = null
+        guideSnapGuide = null
+        guideSnapFeature = -1
+        guideSnapPrev = null
         val down = state.viewportToContent(magnetize(downViewport))
         val first = state.toPageSpace(pageIndex, down)
         stroke.addSample(Sample(first.x, first.y, pressure)) // first sample: t = 0
@@ -1800,6 +1872,9 @@ private fun handlePointerUp(e: MotionEvent) {
         snapRunStartEdge = null
         snapCurrentEdge = null
         snapPenViewport = null
+        guideSnapGuide = null
+        guideSnapFeature = -1
+        guideSnapPrev = null
         provisionalStroke = false
         strokePinchable = false
         mode = PointerMode.IDLE
@@ -4718,7 +4793,14 @@ private fun handlePointerUp(e: MotionEvent) {
         provisionalStroke = false
         nextStrokeProvisional = false
         strokePinchable = false
-        activeGuide = null
+        geometrySession.cancel()
+        if (compassStroke != null) frontInk?.wet(null, null)
+        compassStroke = null
+        compassDrawing = null
+        compassGuide = null
+        guideSnapGuide = null
+        guideSnapFeature = -1
+        guideSnapPrev = null
     }
 
     private fun stepOverscrollSettle(frameTimeNanos: Long) {
@@ -4740,6 +4822,7 @@ private fun handlePointerUp(e: MotionEvent) {
     // --- PINCH ---
 
     private fun beginPinch(e: MotionEvent) {
+        geometrySession.cancel()
         liveStroke = null
         strokePageIndex = null
         dropTapeDraft()
@@ -4841,6 +4924,7 @@ private fun handlePointerUp(e: MotionEvent) {
 
     private fun abortGesture() {
         cancelLongPress()
+        if (mode == PointerMode.COMPASS_DRAW) endCompassDraw(false)
         cancelDwell()
         dwellEligible = false
         snappedSelectionPendingMenu = false
@@ -4872,6 +4956,9 @@ private fun handlePointerUp(e: MotionEvent) {
         snapRunStartEdge = null
         snapCurrentEdge = null
         snapPenViewport = null
+        guideSnapGuide = null
+        guideSnapFeature = -1
+        guideSnapPrev = null
         pendingShape = null
         shapePageIndex = null
         dropTapeDraft()
@@ -5057,49 +5144,156 @@ private fun handlePointerUp(e: MotionEvent) {
 
     // --- geometry guides ---
 
-    /** A press on a guide handle arms a move/resize/rotate; a press elsewhere falls through. */
-    private fun handleGeometryGuideDown(v: Pt, density: Double): Boolean {
-        for (g in geometryGuides) {
-            if (!g.visible) continue
-            if (g.hitRotate(v, density)) {
-                activeGuide = g
-                mode = PointerMode.GUIDE_ROTATE
+    /** A press on a guide handle arms a move/resize/rotate/measure; a press elsewhere falls through. */
+    private fun handleGeometryGuideDown(v: Pt, density: Double, timeMs: Long): Boolean {
+        if (!geometrySession.down(geometryGuides, v, density)) return false
+        if (geometrySession.drag == GeometryDrag.PENCIL) {
+            val guide = geometrySession.active
+            if (guide != null && beginCompassDraw(guide, v, timeMs)) {
+                mode = PointerMode.COMPASS_DRAW
                 cancelLongPress()
                 requestRender()
                 return true
             }
-            if (g.hitRadius(v, density)) {
-                activeGuide = g
-                mode = PointerMode.GUIDE_RESIZE
-                cancelLongPress()
-                requestRender()
-                return true
-            }
-            if (g.hitCenter(v, density)) {
-                activeGuide = g
-                guideGrabOffset = g.center - v
-                mode = PointerMode.GUIDE_MOVE
-                cancelLongPress()
-                requestRender()
-                return true
-            }
+            geometrySession.cancel()
+            mode = PointerMode.IDLE
+            return true
         }
-        return false
+        if (geometrySession.drag == GeometryDrag.CLOSE) {
+            geometrySession.active?.let { guide ->
+                guide.visible = false
+                guide.invalidatePaint()
+            }
+            geometrySession.cancel()
+            mode = PointerMode.IDLE
+            cancelLongPress()
+            onGeometryChanged()
+            requestRender()
+            return true
+        }
+        mode = when (geometrySession.drag) {
+            GeometryDrag.MOVE -> PointerMode.GUIDE_MOVE
+            GeometryDrag.RESIZE -> PointerMode.GUIDE_RESIZE
+            GeometryDrag.ROTATE -> PointerMode.GUIDE_ROTATE
+            GeometryDrag.MEASURE -> PointerMode.GUIDE_MEASURE
+            GeometryDrag.PENCIL, GeometryDrag.CLOSE, GeometryDrag.NONE -> PointerMode.IDLE
+        }
+        cancelLongPress()
+        requestRender()
+        return true
     }
 
-    private fun updateGuideMove(v: Pt) {
-        activeGuide?.center = v + guideGrabOffset
+    private fun beginCompassDraw(guide: GeometryGuide, down: Pt, timeMs: Long): Boolean {
+        val pivotContent = state.viewportToContent(guide.center)
+        val page = state.pageIndexAtContent(pivotContent) ?: return false
+        val start = atan2(down.y - guide.center.y, down.x - guide.center.x)
+        guide.arcStartRad = start
+        guide.invalidatePaint()
+        val radius = guide.sizePx
+        val stroke = Stroke(
+            Tool.PEN, compassInkConfig(),
+            speedScale = state.zoom / state.devicePxPerDp,
+            smoothScale = smoothScaleFor(state.zoom),
+        )
+        stroke.finished = false
+        compassStroke = stroke
+        compassPageIndex = page
+        compassDrawing = CompassDrawing(guide.center, radius, start)
+        compassGuide = guide
+        compassStartTimeMs = timeMs
+        compassLastRelMs = 0.0
+        val firstViewport = guide.center + Pt(cos(start), sin(start)) * radius
+        addCompassPoint(stroke, page, firstViewport, 0.0)
+        frontInk?.wet(stroke, page)
+        return true
+    }
+
+    private fun compassInkConfig(): ToolConfig {
+        val cfg0 = configFor(Tool.PEN)
+        val drawColor = cfg0.colorOverride ?: inkColor
+        if (cfg0.scale) return cfg0.copy(rgba = drawColor)
+        val z = state.zoom
+        return cfg0.copy(
+            rgba = drawColor,
+            baseWidth = cfg0.baseWidth / z,
+            dashLength = cfg0.dashLength / z,
+            dashGap = cfg0.dashGap / z,
+            scale = true,
+        )
+    }
+
+    private fun extendCompassDraw(pointer: Pt, timeMs: Long) {
+        val drawing = compassDrawing ?: return
+        val stroke = compassStroke ?: return
+        val page = compassPageIndex
+        val guide = compassGuide ?: return
+        val angles = drawing.update(pointer)
+        if (angles.isEmpty()) return
+        val nowRel = (timeMs - compassStartTimeMs).toDouble().coerceAtLeast(compassLastRelMs)
+        val fromRel = compassLastRelMs
+        for (i in angles.indices) {
+            val angle = angles[i]
+            guide.arcStartRad = angle
+            val vp = guide.center + Pt(cos(angle), sin(angle)) * drawing.radius
+            val t = fromRel + (nowRel - fromRel) * (i + 1) / angles.size
+            addCompassPoint(stroke, page, vp, t)
+        }
+        compassLastRelMs = nowRel
+        frontInk?.wet(stroke, page)
         requestRender()
     }
 
-    private fun updateGuideResize(v: Pt) {
-        val g = activeGuide ?: return
-        g.resizeTo(v, g.minSizePx(state.devicePxPerDp), g.maxSizePx(state.devicePxPerDp))
+    private fun addCompassPoint(stroke: Stroke, page: Int, viewport: Pt, t: Double) {
+        val content = state.viewportToContent(viewport)
+        val local = state.toPageSpace(page, content)
+        stroke.addSample(Sample(local.x, local.y, 1.0, t))
+    }
+
+    private fun endCompassDraw(commit: Boolean) {
+        val stroke = compassStroke
+        val page = compassPageIndex
+        val drawing = compassDrawing
+        compassStroke = null
+        compassPageIndex = -1
+        compassDrawing = null
+        compassGuide = null
+        geometrySession.up()
+        if (stroke == null || page < 0) return
+        if (commit && drawing?.hasArc() == true && stroke.samples.size >= 2) {
+            stroke.finished = true
+            pushStrokeEdit(fileStroke(stroke, page))
+        } else {
+            frontInk?.wet(null, null)
+        }
         requestRender()
     }
 
-    private fun updateGuideRotate(v: Pt) {
-        activeGuide?.rotateTo(v)
+    private fun updateGuideDrag(v: Pt) {
+        geometrySession.move(v, state.devicePxPerDp)
+        requestRender()
+    }
+
+    private fun isGuideMode(): Boolean = when (mode) {
+        PointerMode.GUIDE_MOVE, PointerMode.GUIDE_RESIZE, PointerMode.GUIDE_ROTATE,
+        PointerMode.GUIDE_MEASURE, PointerMode.GUIDE_TRANSFORM -> true
+        else -> false
+    }
+
+    private fun beginGuideTransform(e: MotionEvent) {
+        if (e.pointerCount < 2) return
+        val a = Pt(e.getX(0).toDouble(), e.getY(0).toDouble())
+        val b = Pt(e.getX(1).toDouble(), e.getY(1).toDouble())
+        geometrySession.beginTwoFinger(a, b)
+        mode = PointerMode.GUIDE_TRANSFORM
+        cancelLongPress()
+        requestRender()
+    }
+
+    private fun updateGuideTransform(e: MotionEvent) {
+        if (e.pointerCount < 2) return
+        val a = Pt(e.getX(0).toDouble(), e.getY(0).toDouble())
+        val b = Pt(e.getX(1).toDouble(), e.getY(1).toDouble())
+        geometrySession.updateTwoFinger(a, b, state.devicePxPerDp)
         requestRender()
     }
 
@@ -5150,7 +5344,70 @@ private fun handlePointerUp(e: MotionEvent) {
      * engagement state and returns the point to actually draw.
      */
     private fun magnetize(vp: Pt): Pt {
-        if (!ruler.visible) return vp
+        val out = magneticRuler(vp) ?: guideMagnetize(vp) ?: vp
+        guideSnapPrev = out
+        return out
+    }
+
+    /** The finite-guide magnet: sticky per edge, and it blocks ink from crossing the body. */
+    private fun guideMagnetize(vp: Pt): Pt? {
+        val density = state.devicePxPerDp
+        val band = GUIDE_SNAP_DP * density
+        val prev = guideSnapPrev
+        // Clip the whole segment first: a fast pointer must not jump across a protected body.
+        if (prev != null) {
+            var crossing: GeometryGuide? = null
+            var crossingHit: GuideProtection? = null
+            var crossingDistance = Double.MAX_VALUE
+            for (g in geometryGuides) {
+                if (!g.visible) continue
+                val hit = g.clipStrokeSegment(prev, vp, band, density) ?: continue
+                val d = hit.point.distanceTo(prev)
+                if (d < crossingDistance) {
+                    crossingDistance = d
+                    crossingHit = hit
+                    crossing = g
+                }
+            }
+            if (crossingHit != null) {
+                guideSnapGuide = crossing
+                guideSnapFeature = crossingHit.feature
+                return crossingHit.point
+            }
+        }
+        val active = guideSnapGuide
+        if (active != null && active.visible) {
+            val hit = active.protect(vp, band, guideSnapFeature, density)
+            if (hit != null) {
+                guideSnapFeature = hit.feature
+                return hit.point
+            }
+        }
+        guideSnapGuide = null
+        guideSnapFeature = -1
+        guideSnapPrev = null
+        var bestGuide: GeometryGuide? = null
+        var bestHit: GuideProtection? = null
+        var bestDistance = Double.MAX_VALUE
+        for (g in geometryGuides) {
+            if (!g.visible) continue
+            val hit = g.protect(vp, band, -1, density) ?: continue
+            val d = hit.point.distanceTo(vp)
+            if (d < bestDistance) {
+                bestDistance = d
+                bestHit = hit
+                bestGuide = g
+            }
+        }
+        val hit = bestHit ?: return null
+        guideSnapGuide = bestGuide
+        guideSnapFeature = hit.feature
+        return hit.point
+    }
+
+    /** The ruler's sticky magnet; null when it is not engaged, so finite guides can be tried. */
+    private fun magneticRuler(vp: Pt): Pt? {
+        if (!ruler.visible) return null
         val ht = ruler.thicknessPx / 2.0
         val band = RULER_SNAP_DP * state.devicePxPerDp
         val across = ruler.signedAcross(vp)
@@ -5173,7 +5430,7 @@ private fun handlePointerUp(e: MotionEvent) {
             }
             else -> false
         }
-        if (!active) return vp
+        if (!active) return null
         snapPenViewport = vp
         val edge = ruler.projectToEdge(vp, snapTopSide)
         if (snapRunStartEdge == null) snapRunStartEdge = edge
@@ -5181,102 +5438,73 @@ private fun handlePointerUp(e: MotionEvent) {
         return edge
     }
 
-    /** Draw one finite geometry guide: its body, graduations and the three touch handles. */
+    /** Draw one finite geometry guide from the shared paint model. */
     private fun drawGeometryGuide(r: Renderer, g: GeometryGuide) {
         val pal = state.palette
         val density = state.devicePxPerDp
-        val edge = Pen(pal.textDim, 1.4, cosmetic = true)
-        val accent = Pen(pal.accent, 1.2, cosmetic = true)
-        val body = pal.panel.scaleAlpha(if (pal.isDark) 0.30 else 0.24)
-        when (g.kind) {
-            GeometryToolKind.COMPASS -> {
-                r.fillCircle(g.center, g.sizePx, body)
-                r.strokeEllipse(g.center, g.sizePx, g.sizePx, edge)
-                r.strokePolyline(listOf(g.center, g.radiusHandle()), accent)
-                r.strokePolyline(listOf(g.center - Pt(8.0, 0.0) * density, g.center + Pt(8.0, 0.0) * density), edge)
-                r.strokePolyline(listOf(g.center - Pt(0.0, 8.0) * density, g.center + Pt(0.0, 8.0) * density), edge)
-            }
-            GeometryToolKind.PROTRACTOR -> {
-                val arc = g.protractorArc(56)
-                r.fillPolygon(arc + g.center, body)
-                r.strokePolyline(arc, edge)
-                val d = g.direction()
-                r.strokePolyline(listOf(g.center - d * g.sizePx, g.center + d * g.sizePx), edge)
-                drawProtractorTicks(r, g, density, pal)
-            }
-            GeometryToolKind.SET_SQUARE -> {
-                val corners = g.setSquareCorners()
-                r.fillPolygon(corners, body)
-                r.strokePolygon(corners, edge)
-                drawSetSquareTicks(r, g, density, pal)
-            }
-            GeometryToolKind.RULER -> Unit
+        val model = g.paintModel(document.dpi, state.zoom, density)
+        for (f in model.fillCircles) {
+            r.fillCircle(f.center, f.radius, pal.panel.scaleAlpha(f.alpha.toDouble()))
         }
-        drawGuideHandle(r, g.center, density, pal, centre = true)
-        drawGuideHandle(r, g.radiusHandle(), density, pal, centre = false)
-        if (g.hasRotateHandle()) drawGuideHandle(r, g.rotateHandle(), density, pal, centre = false, rotate = true)
+        for (f in model.fillPolygons) {
+            r.fillPolygon(f.points, pal.panel.scaleAlpha(f.alpha.toDouble()))
+        }
+        for (c in model.circles) {
+            r.strokeEllipse(c.center, c.radius, c.radius, Pen(paintColor(c.role, pal), c.widthDp, cosmetic = true))
+        }
+        for (line in model.lines) {
+            r.strokePolyline(listOf(line.a, line.b), Pen(paintColor(line.role, pal), line.widthDp, cosmetic = true))
+        }
+        for (line in model.polylines) {
+            r.strokePolyline(line.points, Pen(paintColor(line.role, pal), line.widthDp, cosmetic = true))
+        }
+        for (label in model.labels) {
+            drawGuideLabel(r, label.text, label.at, FontSpec(label.sizeDp), paintColor(label.role, pal))
+        }
+        for (handle in model.handles) {
+            drawGuideHandle(r, handle.at, density, pal, handle.kind)
+        }
     }
 
-    private fun drawGuideHandle(r: Renderer, at: Pt, density: Double, pal: Palette, centre: Boolean, rotate: Boolean = false) {
+    private fun paintColor(role: PaintRole, pal: Palette): Rgba = when (role) {
+        PaintRole.EDGE -> pal.textDim
+        PaintRole.ACCENT -> pal.accent
+        PaintRole.INK -> pal.text
+        PaintRole.DIM -> pal.textDim
+    }
+
+    private fun drawGuideHandle(r: Renderer, at: Pt, density: Double, pal: Palette, kind: PaintHandleKind) {
         val radius = 9.0 * density
         r.fillCircle(at, radius, pal.menuBg.scaleAlpha(0.95))
         r.strokeEllipse(at, radius, radius, Pen(pal.text, 1.3, cosmetic = true))
         val ink = Pen(pal.textDim, 1.3, cosmetic = true)
-        when {
-            centre -> {
+        when (kind) {
+            PaintHandleKind.MOVE -> {
                 val s = radius * 0.55
                 r.strokePolyline(listOf(at - Pt(s, 0.0), at + Pt(s, 0.0)), ink)
                 r.strokePolyline(listOf(at - Pt(0.0, s), at + Pt(0.0, s)), ink)
             }
-            rotate -> {
+            PaintHandleKind.ROTATE -> {
                 val s = radius * 0.55
                 r.strokePolyline(arcPolyline(at, s, 20.0, 300.0, 8), ink)
                 r.strokePolyline(listOf(at + Pt(s * 0.55, -s * 0.55), at + Pt(s, -s * 1.05), at + Pt(s * 1.05, -s * 0.40)), ink)
             }
-            else -> r.fillCircle(at, radius * 0.36, pal.textDim)
-        }
-    }
-
-    /** Degree graduations round the protractor's arc: 0 at the left end, 180 at the right. */
-    private fun drawProtractorTicks(r: Renderer, g: GeometryGuide, density: Double, pal: Palette) {
-        val font = FontSpec(6.5 * density)
-        for (deg in 0..180 step 5) {
-            val a = g.angleRad + Math.PI + Math.PI * deg / 180.0
-            val dir = Pt(cos(a), sin(a))
-            val major = deg % 10 == 0
-            val len = if (major) 13.0 * density else 7.0 * density
-            val outer = g.center + dir * g.sizePx
-            r.strokePolyline(listOf(outer, outer - dir * len), Pen(pal.text, 1.0, cosmetic = true))
-            if (deg % 30 == 0) {
-                val at = g.center + dir * (g.sizePx - 24.0 * density)
-                drawGuideLabel(r, deg.toString(), at, font, pal.textDim)
+            PaintHandleKind.MEASURE -> {
+                val s = radius * 0.6
+                r.strokePolyline(listOf(at + Pt(-s, s * 0.7), at, at + Pt(s, s * 0.7)), ink)
+                r.strokePolyline(listOf(at, at + Pt(s * 0.55, -s * 0.75)), ink)
             }
-        }
-    }
-
-    /** Centimetre graduations down the set square's two legs. */
-    private fun drawSetSquareTicks(r: Renderer, g: GeometryGuide, density: Double, pal: Palette) {
-        val cm = RulerMath.contentPxPerCm(document.dpi) * state.zoom
-        if (cm <= 0.0) return
-        val pen = Pen(pal.text, 1.0, cosmetic = true)
-        val corners = g.setSquareCorners()
-        val legs = listOf(corners[1] - g.center, corners[2] - g.center)
-        // When zoomed far out a centimetre is only a few pixels: mark every nth one so the
-        // guide stays cheap to draw and its graduations stay readable.
-        val step = if (cm < 6.0 * density) Math.ceil(6.0 * density / cm).toInt() else 1
-        for (leg in legs) {
-            if (leg.length() < 1e-6) continue
-            val u = leg.normalized()
-            val n = u.perp()
-            var k = step
-            while (k * cm <= leg.length()) {
-                val p = g.center + u * (k * cm)
-                val major = k % (5 * step) == 0
-                val len = if (major) 10.0 * density else 5.0 * density
-                r.strokePolyline(listOf(p, p + n * len), pen)
-                if (major) drawGuideLabel(r, "${k} cm", p + n * (len + 8.0 * density), FontSpec(6.0 * density), pal.textDim)
-                k += step
+            PaintHandleKind.PENCIL -> {
+                val s = radius * 0.6
+                r.strokePolyline(listOf(at - Pt(s * 0.8, s * 0.8), at + Pt(s * 0.8, s * 0.8)), ink)
+                r.fillCircle(at + Pt(s * 0.8, s * 0.8), radius * 0.28, pal.textDim)
             }
+            PaintHandleKind.CLOSE -> {
+                val s = radius * 0.48
+                r.strokePolyline(listOf(at - Pt(s, s), at + Pt(s, s)), ink)
+                r.strokePolyline(listOf(at + Pt(-s, s), at + Pt(s, -s)), ink)
+            }
+            PaintHandleKind.RESIZE -> r.fillCircle(at, radius * 0.36, pal.textDim)
         }
     }
 
@@ -5397,6 +5625,7 @@ private fun handlePointerUp(e: MotionEvent) {
             val active = when (btn) {
                 RulerButton.LOCK_POS -> ruler.lockPosition
                 RulerButton.LOCK_ANGLE -> ruler.lockAngle
+                RulerButton.CLOSE -> false
             }
             r.fillCircle(c, radius, pal.menuBg.scaleAlpha(0.95))
             r.strokeEllipse(c, radius, radius, Pen(if (active) pal.text else pal.border, 1.3, cosmetic = true))
@@ -5416,6 +5645,11 @@ private fun handlePointerUp(e: MotionEvent) {
                     r.strokePolyline(listOf(v, Pt(c.x + s, c.y + s)), pen)
                     r.strokePolyline(listOf(v, Pt(c.x + s, c.y - s)), pen)
                     r.strokePolyline(arcPolyline(v, s * 0.95, 0.0, -45.0, 6), pen)
+                }
+                RulerButton.CLOSE -> {
+                    val s = radius * 0.5
+                    r.strokePolyline(listOf(Pt(c.x - s, c.y - s), Pt(c.x + s, c.y + s)), pen)
+                    r.strokePolyline(listOf(Pt(c.x - s, c.y + s), Pt(c.x + s, c.y - s)), pen)
                 }
             }
         }
@@ -5497,6 +5731,9 @@ private fun handlePointerUp(e: MotionEvent) {
 
         /** Ruler: finger hit radius (dp) for the rotation handles. */
         const val RULER_HANDLE_HIT = 24.0
+
+        /** Finite guide: how near a leg/arm/ring ink is projected onto it, in dp. */
+        const val GUIDE_SNAP_DP = 12.0
 
         /** Max finger drift (viewport px) from touch-down still counted as a tap (e.g. tap-to-dismiss). */
         const val TAP_SLOP = 12.0
