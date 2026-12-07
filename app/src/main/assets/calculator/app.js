@@ -858,13 +858,10 @@
   function eqnTypeMenu() {
     const pick = (kind, n) => () => { S.eqn.kind = kind; S.eqn.n = n; U.stack.length = 1; setBase(eqnGrid()); save(); };
     return new MenuScreen('Equation: Select Type', [
-      { label: 'Simul Equation', act: () => push(new MenuScreen('Number of Unknowns', [
-        { label: '2 unknowns', k: '2', act: pick('sim', 2) },
-        { label: '3 unknowns', k: '3', act: pick('sim', 3) },
-        { label: '4 unknowns', k: '4', act: pick('sim', 4) }], { one: true })) },
-      { label: 'Polynomial', act: () => push(new MenuScreen('Polynomial Degree', [
-        { label: 'ax²+bx+c', k: '2', act: pick('poly', 2) },
-        { label: 'ax³+bx²+cx+d', k: '3', act: pick('poly', 3) }], { one: true })) }
+      { label: 'aX+bY=c', k: '1', act: pick('sim', 2) },
+      { label: 'aX+bY+cZ=d', k: '2', act: pick('sim', 3) },
+      { label: 'aX²+bX+c=0', k: '3', act: pick('poly', 2) },
+      { label: 'aX³+bX²+cX+d=0', k: '4', act: pick('poly', 3) }
     ], { one: true });
   }
   // Exact roots of ax²+bx+c as [{v, im?, h}] (largest real root first), or null.
@@ -1409,6 +1406,8 @@
     const topBlock = document.createElement('div');
     topBlock.className = 'top';
     ['shift', 'alpha'].forEach(id => topBlock.appendChild(keyCell(id)));
+    const dpadCell = document.createElement('div');
+    dpadCell.className = 'dpad-cell';
     const dpad = document.createElement('div');
     dpad.className = 'dpad';
     const chev = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -1416,7 +1415,8 @@
       `<button class="dn" data-nav="down" aria-label="cursor down">${chev('M6 9l6 6 6-6')}</button>` +
       `<button class="lf" data-nav="left" aria-label="cursor left">${chev('M15 6l-6 6 6 6')}</button>` +
       `<button class="rt" data-nav="right" aria-label="cursor right">${chev('M9 6l6 6-6 6')}</button><div class="hub"></div>`;
-    topBlock.appendChild(dpad);
+    dpadCell.appendChild(dpad);
+    topBlock.appendChild(dpadCell);
     ['menu', 'setup', 'optn', 'calc', 'integ', 'x'].forEach(id => topBlock.appendChild(keyCell(id)));
     keys.appendChild(topBlock);
     ROWS.forEach(r => {
@@ -1425,6 +1425,19 @@
       r.forEach(id => row.appendChild(keyCell(id)));
       keys.appendChild(row);
     });
+
+    // The pad must stay square so up/down/left/right sit at equal distances around the hub,
+    // whatever aspect ratio the panel has been stretched to. Fit it to the smaller cell side.
+    const sizeDpad = () => {
+      const w = dpadCell.clientWidth, h = dpadCell.clientHeight;
+      if (!w || !h) return;
+      const s = Math.max(1, Math.min(w, h) - 4);
+      dpad.style.width = s + 'px';
+      dpad.style.height = s + 'px';
+    };
+    sizeDpad();
+    if (window.ResizeObserver) new ResizeObserver(sizeDpad).observe(keys);
+    else window.addEventListener('resize', sizeDpad);
   }
 
   // ------------------------------------------------------------ input handling

@@ -15,6 +15,7 @@
   --ink-soft: rgba(23, 33, 15, .42);
   --chip: #2b313c;
   --zoom: 1;
+  --ui-scale: 1;
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-lcd: "Consolas", "Liberation Mono", "Courier New", monospace;
 }
@@ -36,10 +37,15 @@ html, body {
 body { position: fixed; inset: 0; }
 
 #app {
-  position: relative;
-  height: 100%;
-  max-width: 500px;
-  margin: 0 auto;
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* Design canvas. fit.js stretches it on the non-limiting axis and scales it with
+     transform so keys, labels and the LCD keep their proportions at any window size. */
+  width: 360px;
+  height: 460px;
+  transform: scale(var(--ui-scale));
+  transform-origin: top left;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -241,7 +247,7 @@ body { position: fixed; inset: 0; }
 .row.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .row.five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 10px; }
 .top { grid-row: span 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: 1fr 1fr; gap: 2px 8px; min-height: 0; }
-.top .dpad { grid-column: 3; grid-row: 1 / span 2; }
+.dpad-cell { grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
 
 .kc { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .kl {
@@ -319,15 +325,19 @@ body { position: fixed; inset: 0; }
 
 .dpad {
   position: relative;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   background: var(--key);
   border: 1px solid var(--key-line);
   box-shadow: 0 3px 0 #0d0e10, inset 0 1px 0 rgba(255, 255, 255, .08);
-  margin: 2px 0;
   overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
 }
 .dpad button {
-  position: absolute;
+  position: relative;
   border: 0;
   background: transparent;
   color: #e3e7ee;
@@ -337,21 +347,22 @@ body { position: fixed; inset: 0; }
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
+  min-height: 0;
 }
 .dpad button:focus-visible { outline: 2px solid #86acd8; outline-offset: -3px; }
 .dpad button svg { width: clamp(14px, 3.4vmin, 18px); height: clamp(14px, 3.4vmin, 18px); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .dpad button.down, .dpad button:active { background: rgba(255, 255, 255, .1); }
-.dpad .up { left: 25%; right: 25%; top: 0; height: 33%; }
-.dpad .dn { left: 25%; right: 25%; bottom: 0; height: 33%; }
-.dpad .lf { left: 0; top: 20%; bottom: 20%; width: 30%; }
-.dpad .rt { right: 0; top: 20%; bottom: 20%; width: 30%; }
-.dpad .hub { position: absolute; left: 36%; right: 36%; top: 35%; bottom: 35%; border-radius: 45%; background: #151619; pointer-events: none; }
+.dpad .up { grid-column: 2; grid-row: 1; }
+.dpad .dn { grid-column: 2; grid-row: 3; }
+.dpad .lf { grid-column: 1; grid-row: 2; }
+.dpad .rt { grid-column: 3; grid-row: 2; }
+.dpad .hub { position: absolute; left: 50%; top: 50%; width: 26%; height: 26%; transform: translate(-50%, -50%); border-radius: 50%; background: #151619; pointer-events: none; }
 
 #haptic { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
 @media (min-width: 520px) {
-  body { display: flex; align-items: center; justify-content: center; }
-  #app { height: min(100%, 960px); border-radius: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .6); }
+  #app { border-radius: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .6); }
 }
 @media (max-width: 460px) {
   .row.six { gap: 0 5px; }

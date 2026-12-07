@@ -27,8 +27,26 @@ after sending so another result can be added.
 
 - A `BoxWithConstraints` fills the editor pane and clamps the floating window to it.
 - The title bar uses `detectDragGestures` to move the window.
-- The bottom-right handle resizes it, with minimum sizes of 280 dp wide and 380 dp tall.
+- The bottom-right handle resizes it, with minimum sizes of 120 dp wide and 160 dp tall.
 - The maximum size is 460 dp wide and 760 dp tall, or the pane size if that is smaller.
+- The title bar is a 24 dp strip with a 10 sp title and a 24 dp minimise button; the footer is an
+  18 dp strip holding the compact Send button, so the keypad keeps almost all of the window.
+- The web page scales as a whole (see below), so the window can be dragged very small without any
+  key, label or LCD line disappearing.
+
+### Remembered geometry
+
+Closing and reopening the calculator — or restarting the app — restores the size and position the
+user left it at. `CalcWindowMemory` (in `CalculatorWindow.kt`) stores, under
+`config/calculator_window.json` through `JsonStore.calculatorWindow`:
+
+- `widthDp` / `heightDp` — the size in dp, so it keeps its physical size across densities;
+- `left` / `top` — the position as a fraction (0..1) of the free space left by the size, so it keeps
+  its relative spot when the pane changes shape.
+
+The geometry is written at the end of every move/resize drag, so only geometry the user chose is
+remembered. Restored values are clamped to the current pane (and to the 120×160 dp floor), so a window
+saved on a larger screen always reopens fully on-screen.
 - A `BackHandler` closes the calculator with the Android back gesture.
 - The minus button calls `editor.closeCalculator()`.
 
@@ -49,9 +67,19 @@ The calculator is the fx-calc PWA bundled under
 loadUrl("file:///android_asset/calculator/index.html")
 ```
 
-Files include `index.html`, `style.css`, `app.js`, `engine.js`, `engine-x.js`, `editor.js`, the PWA
-icons, `manifest.webmanifest` and `sw.js`. The service worker cannot register under `file://`; the
-registration failure is ignored.
+Files include `index.html`, `style.css`, `fit.js`, `app.js`, `engine.js`, `engine-x.js`, `editor.js`,
+the PWA icons, `manifest.webmanifest` and `sw.js`. The service worker cannot register under
+`file://`; the registration failure is ignored.
+
+### Scaling and layout
+
+The page is a 360×460 design canvas. `fit.js` picks one scale from the limiting axis, stretches the
+canvas on the other axis and sets `--ui-scale`; `#app` applies it with a CSS transform, so the LCD,
+key grid, labels and text shrink and grow together and never clip at any panel size.
+
+The d-pad is wrapped in a JS-fitted square cell (`sizeDpad()` in `app.js`, kept square by a
+`ResizeObserver`) and laid out as a strict 3×3 grid with the hub absolutely centred, so up / down /
+left / right stay symmetric around the dot whatever the panel aspect ratio is.
 
 ## Result bridge
 
@@ -147,4 +175,3 @@ Current status:
   `calculator_paged_only` message.
 - The calculator is a WebView, so it does not share the note renderer's text/font stack. It is
   isolated from the editing surface and does not intercept ink input outside its window.
-- The calculator does not remember its last window size or position between editor sessions.

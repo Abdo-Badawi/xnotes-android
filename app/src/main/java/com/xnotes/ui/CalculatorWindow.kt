@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,14 +47,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xnotes.R
+import com.xnotes.platform.JsonStore
 import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
+import org.json.JSONObject
 import org.json.JSONTokener
 import kotlin.math.roundToInt
 
@@ -82,22 +84,37 @@ fun CalculatorWindow(editor: Editor) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxW = with(density) { maxWidth.toPx() }
         val maxH = with(density) { maxHeight.toPx() }
-        val minW = with(density) { 280.dp.toPx() }
-        val minH = with(density) { 380.dp.toPx() }
+        // No practical floor: the page is a scaled design canvas, so it stays readable very small.
+        val minW = with(density) { 120.dp.toPx() }
+        val minH = with(density) { 160.dp.toPx() }
 
         fun fit(value: Float, low: Float, high: Float) =
             value.coerceIn(minOf(low, high), high.coerceAtLeast(0f))
 
+        // Where the user last left the window, so closing and reopening it puts it back.
+        val memory = remember { CalcWindowMemory(JsonStore.calculatorWindow(context.applicationContext)) }
+        val saved = remember(maxW) { memory.read() }
+
         var size by remember(maxW) {
             mutableStateOf(
-                Offset(
+                saved?.let {
+                    Offset(
+                        fit(it.widthDp * density.density, minW, maxW),
+                        fit(it.heightDp * density.density, minH, maxH),
+                    )
+                } ?: Offset(
                     fit(minOf(maxW * 0.92f, with(density) { MAX_WINDOW_WIDTH.toPx() }), minW, maxW),
                     fit(minOf(maxH * 0.86f, with(density) { MAX_WINDOW_HEIGHT.toPx() }), minH, maxH),
                 ),
             )
         }
         var offset by remember(maxW) {
-            mutableStateOf(Offset((maxW - size.x) / 2f, (maxH - size.y) / 2f))
+            val freeX = (maxW - size.x).coerceAtLeast(0f)
+            val freeY = (maxH - size.y).coerceAtLeast(0f)
+            mutableStateOf(
+                saved?.let { Offset(freeX * it.leftFraction, freeY * it.topFraction) }
+                    ?: Offset(freeX / 2f, freeY / 2f),
+            )
         }
 
         // The keyboard changes maxH without changing maxW, which must not reset the window; just keep
@@ -125,10 +142,13 @@ fun CalculatorWindow(editor: Editor) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(24.dp)
                         .background(palette.surfaceHi.toComposeColor())
                         .pointerInput(maxW, maxH, size) {
-                            detectDragGestures { change, drag ->
+                            detectDragGestures(
+                                onDragEnd = { memory.write(size, offset, maxW, maxH, density) },
+                                onDragCancel = { memory.write(size, offset, maxW, maxH, density) },
+                            ) { change, drag ->
                                 change.consume()
                                 offset = Offset(
                                     (offset.x + drag.x).coerceIn(0f, (maxW - size.x).coerceAtLeast(0f)),
@@ -136,22 +156,28 @@ fun CalculatorWindow(editor: Editor) {
                                 )
                             }
                         }
-                        .padding(start = 14.dp, end = 4.dp),
+                        .padding(start = 10.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         stringResource(R.string.calculator),
                         color = palette.text.toComposeColor(),
-                        fontSize = 13.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { editor.closeCalculator() }) {
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { editor.closeCalculator() },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             XnotesIcons.minus,
                             contentDescription = stringResource(R.string.calculator_minimize),
                             tint = palette.textDim.toComposeColor(),
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }
@@ -192,15 +218,15 @@ fun CalculatorWindow(editor: Editor) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(start = 12.dp, end = 32.dp, top = 7.dp, bottom = 9.dp),
+                        .height(18.dp)
+                        .padding(start = 10.dp, end = 28.dp, top = 1.dp, bottom = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(7.dp))
                             .background(palette.accent.toComposeColor())
                             .clickable {
                                 val web = webView ?: return@clickable
@@ -220,7 +246,7 @@ fun CalculatorWindow(editor: Editor) {
                         Text(
                             stringResource(R.string.calculator_send),
                             color = palette.onAccent.toComposeColor(),
-                            fontSize = 13.sp,
+                            fontSize = 8.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -230,9 +256,12 @@ fun CalculatorWindow(editor: Editor) {
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .size(32.dp)
+                    .size(24.dp)
                     .pointerInput(maxW, maxH, offset) {
-                        detectDragGestures { change, drag ->
+                        detectDragGestures(
+                            onDragEnd = { memory.write(size, offset, maxW, maxH, density) },
+                            onDragCancel = { memory.write(size, offset, maxW, maxH, density) },
+                        ) { change, drag ->
                             change.consume()
                             size = Offset(
                                 fit(size.x + drag.x, minW, maxW - offset.x),
@@ -242,7 +271,7 @@ fun CalculatorWindow(editor: Editor) {
                     },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Canvas(Modifier.size(14.dp)) {
+                Canvas(Modifier.size(11.dp)) {
                     val drawSize = this.size
                     val tint = palette.textDim.toComposeColor()
                     val stroke = 1.5.dp.toPx()
@@ -262,5 +291,55 @@ fun CalculatorWindow(editor: Editor) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Remembers where the floating calculator was left — its size and its position relative to the room
+ * left around it — so closing and reopening the window, or restarting the app, puts it back exactly
+ * as the user sized and placed it.
+ *
+ * The size is kept in dp so it does not change physical size between densities; the position is a
+ * fraction of the free space so it keeps its relative spot when the pane changes shape. Restored
+ * values are clamped to the current pane, so a window from a bigger screen always lands on-screen.
+ */
+private class CalcWindowMemory(private val store: JsonStore) {
+
+    class Saved(
+        val widthDp: Float,
+        val heightDp: Float,
+        val leftFraction: Float,
+        val topFraction: Float,
+    )
+
+    fun read(): Saved? {
+        val o = store.read()
+        val w = o.optDouble("widthDp", 0.0).toFloat()
+        val h = o.optDouble("heightDp", 0.0).toFloat()
+        if (w <= 0f || h <= 0f) return null
+        return Saved(
+            widthDp = w,
+            heightDp = h,
+            leftFraction = o.optDouble("left", 0.5).toFloat().coerceIn(0f, 1f),
+            topFraction = o.optDouble("top", 0.5).toFloat().coerceIn(0f, 1f),
+        )
+    }
+
+    fun write(
+        size: Offset,
+        offset: Offset,
+        paneW: Float,
+        paneH: Float,
+        density: Density,
+    ) {
+        val freeX = (paneW - size.x).coerceAtLeast(0f)
+        val freeY = (paneH - size.y).coerceAtLeast(0f)
+        store.write(
+            JSONObject()
+                .put("widthDp", (size.x / density.density).toDouble())
+                .put("heightDp", (size.y / density.density).toDouble())
+                .put("left", (if (freeX > 0f) offset.x / freeX else 0.5f).toDouble())
+                .put("top", (if (freeY > 0f) offset.y / freeY else 0.5f).toDouble()),
+        )
     }
 }
